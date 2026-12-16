@@ -425,6 +425,15 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
 .formbar .btn { flex: 1; }
 .formbar .btn.primary { flex: 2; }
 
+.importa { margin-bottom: 8px; }
+.importa .field { margin-bottom: 12px; }
+.check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 8px; font-size: 15px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.importa .btn { margin-top: 4px; }
+.importa .btn:disabled { opacity: 0.6; }
+.importa .hint { min-height: 1.2em; }
+.sep { margin: 22px 0 18px; padding-top: 18px; border-top: 1px solid var(--line); text-align: center; }
+
 /* ---------- impostazioni ---------- */
 
 .box {

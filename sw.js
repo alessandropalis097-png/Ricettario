@@ -1,11 +1,12 @@
 /* Service worker: tiene l'app disponibile anche senza connessione.
    Quando modifichi i file dell'app, cambia il numero di versione qui sotto. */
-const VERSIONE = 'ricettario-v1';
+const VERSIONE = 'ricettario-v2';
 const FILE = [
   './',
   './index.html',
   './style.css',
   './ingredienti.js',
+  './importa.js',
   './app.js',
   './manifest.webmanifest',
   './icon-192.png',

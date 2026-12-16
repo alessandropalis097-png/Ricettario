@@ -21,7 +21,7 @@
   const toastEl = $('#toast');
 
   let ricette = [];
-  const ui = { q: '', cat: 'Tutte', sort: 'recenti', scroll: 0 };
+  const ui = { q: '', cat: 'Tutte', sort: 'recenti', scroll: 0, bozza: null, adatta4: true, link: '' };
 
   /* ---------- utilità ---------- */
 
@@ -250,7 +250,7 @@
         h(
           'div',
           { class: 'vuoto' },
-          h('p', null, 'Non hai ancora nessuna ricetta. Aggiungine una a mano oppure prova con una di esempio.'),
+          h('p', null, 'Non hai ancora nessuna ricetta. Importane una da un link, scrivila a mano oppure prova con una di esempio.'),
           h('a', { class: 'btn primary', href: '#/new' }, 'Aggiungi ricetta'),
           h('button', { class: 'btn', type: 'button', onclick: aggiungiEsempio }, 'Ricetta di esempio')
         )
@@ -509,10 +509,164 @@
     });
   }
 
+  /* ---------- importazione da link ---------- */
+
+  // Il browser non può leggere direttamente altri siti: la pagina passa da un servizio di appoggio.
+  const PROXY_PUBBLICI = [
+    (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+    (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+  ];
+
+  function elencoProxy() {
+    const lista = [];
+    const mio = (LS.get('ricettario.proxy') || '').trim();
+    if (/^https:\/\//i.test(mio)) lista.push((u) => mio + (mio.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(u));
+    return lista.concat(PROXY_PUBBLICI);
+  }
+
+  async function scaricaVia(creaUrl, url, tipo, ms) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await fetch(creaUrl(url), { signal: ctrl.signal });
+      if (!res.ok) throw new Error('http ' + res.status);
+      return tipo === 'blob' ? await res.blob() : await res.text();
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  // Prova i servizi uno dopo l'altro finché uno restituisce una ricetta leggibile.
+  async function leggiRicettaDaLink(url) {
+    let scaricata = false;
+    let ultimo = null;
+    for (const crea of elencoProxy()) {
+      try {
+        const html = await scaricaVia(crea, url, 'text', 15000);
+        scaricata = true;
+        const esito = window.Importa.estrai(html, url);
+        if (esito.ok) return esito;
+        ultimo = esito;
+      } catch {
+        /* prossimo servizio */
+      }
+    }
+    if (scaricata && ultimo) return ultimo;
+    return {
+      ok: false,
+      motivo: 'rete',
+      dettaglio: navigator.onLine === false
+        ? 'Sei offline: per importare una ricetta serve la connessione.'
+        : 'Non riesco a scaricare la pagina. Può essere un problema di connessione o il sito blocca gli accessi automatici.',
+    };
+  }
+
+  async function scaricaFoto(url) {
+    for (const crea of elencoProxy()) {
+      try {
+        const blob = await scaricaVia(crea, url, 'blob', 12000);
+        if (!blob || !/^image\//.test(blob.type)) continue;
+        return await ridimensiona(blob);
+      } catch {
+        /* prossimo servizio */
+      }
+    }
+    return null;
+  }
+
+  // Riscrive gli ingredienti per un altro numero di persone (una riga resta com'è se non ha quantità).
+  function adattaDosi(righeIngr, da, a) {
+    if (!da || da === a) return righeIngr;
+    const f = a / da;
+    return righeIngr.map((riga) => {
+      const it = I.parseLine(riga);
+      if (!it || it.heading || it.qty === null) return riga;
+      const x = I.format(it, f);
+      const testo = x.qty ? `${x.qty} ${x.name}` : x.name;
+      return x.note ? `${testo}, ${x.note}` : testo;
+    });
+  }
+
+  function boxImporta() {
+    const box = h('div', { class: 'importa' });
+    const avvisi = ui.bozza && ui.bozza.avvisi ? ui.bozza.avvisi : [];
+    if (ui.bozza && ui.bozza.avvisi) {
+      box.append(h('div', { class: 'avviso' }, h('p', null, 'Ricetta importata: controlla e poi salva.'), avvisi.map((a) => h('p', { class: 'muted small' }, a))));
+    }
+
+    const link = h('input', {
+      id: 'link-ricetta', class: 'input', type: 'url', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off',
+      placeholder: 'Incolla il link della ricetta', value: ui.link, enterkeyhint: 'go',
+      oninput: (e) => { ui.link = e.target.value; },
+    });
+    const stato = h('p', { class: 'hint', role: 'status' });
+    const btn = h('button', { class: 'btn primary block', type: 'button' }, 'Importa');
+    const adatta = h('input', {
+      id: 'adatta4', type: 'checkbox', checked: ui.adatta4 ? true : null,
+      onchange: (e) => { ui.adatta4 = e.target.checked; },
+    });
+
+    async function vai() {
+      const url = normalizzaUrl(link.value);
+      if (!url) {
+        stato.textContent = 'Incolla un link che inizia con http o https.';
+        link.focus();
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Importo…';
+      stato.textContent = 'Scarico la pagina, può servire qualche secondo.';
+      const esito = await leggiRicettaDaLink(url);
+      if (!esito.ok) {
+        btn.disabled = false;
+        btn.textContent = 'Importa';
+        stato.textContent = esito.motivo === 'rete'
+          ? esito.dettaglio
+          : esito.dettaglio + ' Prova con un’altra fonte per la stessa ricetta, oppure inseriscila a mano qui sotto.';
+        return;
+      }
+      const x = esito.ricetta;
+      const nuovi = [];
+      if (ricette.some((r) => r.fonte === x.fonte)) nuovi.push('Nel ricettario hai già una ricetta con questo link.');
+      if (x.porzioni && x.porzioni !== 4 && ui.adatta4) {
+        x.ingredienti = adattaDosi(x.ingredienti, x.porzioni, 4);
+        nuovi.push(`Dosi adattate da ${x.porzioni} a 4 persone: controlla gli arrotondamenti.`);
+        x.porzioni = 4;
+      } else if (!x.porzioni) {
+        x.porzioni = 4;
+        nuovi.push('La pagina non indica per quante persone è la ricetta: ho messo 4, controlla.');
+      }
+      if (x.foto) {
+        stato.textContent = 'Scarico la foto…';
+        const dati = await scaricaFoto(x.foto);
+        if (dati) x.foto = dati;
+        else nuovi.push('Non sono riuscito a salvare la foto: usa il suo link originale oppure sceglila tu.');
+      }
+      x.avvisi = nuovi;
+      ui.bozza = x;
+      ui.link = '';
+      route();
+    }
+
+    btn.addEventListener('click', vai);
+    link.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); vai(); } });
+
+    box.append(
+      h('label', { class: 'field', for: 'link-ricetta' },
+        h('span', { class: 'lbl' }, 'Importa da un link'),
+        link),
+      h('label', { class: 'check', for: 'adatta4' }, adatta, h('span', null, 'Adatta le dosi a 4 persone')),
+      btn,
+      stato,
+      h('p', { class: 'sep muted small' }, 'Oppure inserisci la ricetta a mano')
+    );
+    return box;
+  }
+
   function vistaModulo(id) {
     const esistente = id ? ricette.find((x) => x.id === id) : null;
     if (id && !esistente) return nonTrovata();
-    const r = esistente || {
+    const r = esistente || ui.bozza || {
       titolo: '', categoria: 'Primi', tempo: null, porzioni: 4, ingredienti: [], passaggi: [], note: '', fonte: '', foto: null,
     };
     let foto = r.foto;
@@ -521,6 +675,7 @@
     radice.append(
       h('header', { class: 'pagehead' }, h('h1', { class: 'page-title' }, esistente ? 'Modifica ricetta' : 'Nuova ricetta'))
     );
+    if (!esistente) radice.append(boxImporta());
 
     const titolo = h('input', { class: 'input', type: 'text', value: r.titolo, maxlength: '200', autocomplete: 'off', enterkeyhint: 'next' });
     const categoria = h(
@@ -758,6 +913,24 @@
         info
       ),
 
+      h('h2', { class: 'sec' }, 'Importazione da link'),
+      h('div', { class: 'box' },
+        h('p', null, 'Per leggere le ricette l’app scarica la pagina tramite servizi gratuiti di terze parti: a loro arriva solo l’indirizzo del link che importi.'),
+        h('label', { class: 'field', for: 'proxy-mio' },
+          h('span', { class: 'lbl' }, 'Il tuo servizio personale (facoltativo)'),
+          h('input', {
+            id: 'proxy-mio', class: 'input', type: 'url', inputmode: 'url', autocapitalize: 'off',
+            placeholder: 'https://…workers.dev', value: LS.get('ricettario.proxy') || '',
+            onchange: (e) => {
+              const v = e.target.value.trim();
+              if (v && !/^https:\/\//i.test(v)) return toast('L’indirizzo deve iniziare con https://');
+              LS.set('ricettario.proxy', v);
+              toast(v ? 'Servizio salvato' : 'Servizio rimosso');
+            },
+          }),
+          h('p', { class: 'hint' }, 'Se l’importazione smette di funzionare, un servizio tuo (gratuito su Cloudflare) è più affidabile. Posso guidarti.'))
+      ),
+
       h('h2', { class: 'sec' }, 'Installa come app'),
       h('div', { class: 'box' },
         h('ul', null,
@@ -837,6 +1010,7 @@
   function route() {
     const parti = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     const [nome, id] = parti;
+    if (nome !== 'new') ui.bozza = null;
     if (view.firstChild && view.dataset.vista === 'elenco') ui.scroll = window.scrollY;
     document.title = 'Ricettario';
 
