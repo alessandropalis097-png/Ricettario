@@ -470,6 +470,8 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.sintesi-azioni { display: grid; gap: 10px; margin-top: 12px; }
+.sintesi-azioni .btn:disabled { opacity: 0.6; }
 .spesa-btn { margin-top: 18px; }
 
 .modi {

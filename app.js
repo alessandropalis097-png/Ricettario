@@ -166,6 +166,8 @@
       porzioni: intero(g.porzioni, 1, 99) || 4,
       ingredienti: elenco(g.ingredienti),
       passaggi: elenco(g.passaggi),
+      completi: elenco(g.completi), // testo originale, se i passaggi sono una sintesi
+      sintesi: !!g.sintesi,
       note: String(g.note || '').slice(0, 5000),
       fonte: normalizzaUrl(g.fonte) || '',
       foto: fotoSicura(g.foto),
@@ -460,26 +462,35 @@
     const colPassi = h('section', null, h('h2', { class: 'sec' }, 'Preparazione'));
     if (r.passaggi.length) {
       const passi = h('ol', { class: 'steps' });
-      const mostraPassi = () => passi.replaceChildren(...r.passaggi.map((p) => h('li', null, h('p', null, p))));
+      const azioni = h('div', { class: 'noprint sintesi-azioni' });
+      let originale = false;
+      const mostraPassi = () => {
+        passi.replaceChildren(...(originale ? r.completi : r.passaggi).map((p) => h('li', null, h('p', null, p))));
+        const lunghi = r.passaggi.join(' ').split(/\s+/).length > 60;
+        azioni.replaceChildren(
+          !r.sintesi && lunghi ? h('button', { class: 'btn block', type: 'button', onclick: sintetizza }, 'Sintetizza i passaggi') : '',
+          r.completi.length ? h('button', { class: 'btn block', type: 'button', onclick: () => { originale = !originale; mostraPassi(); } },
+            originale ? 'Mostra la sintesi' : 'Mostra il testo completo') : '');
+      };
+      const sintetizza = async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        b.textContent = 'Sintetizzo…';
+        const lungo = r.completi.length ? r.completi : r.passaggi;
+        const esito = await sintesiIA({ titolo: r.titolo, ingredienti: r.ingredienti, passaggi: lungo });
+        if (!esito.ok) {
+          toast(esito.messaggio);
+          mostraPassi();
+          return;
+        }
+        Object.assign(r, { passaggi: esito.passaggi, completi: lungo, sintesi: true, modificata: Date.now() });
+        await dbSalva(r);
+        originale = false;
+        mostraPassi();
+        toast('Passaggi sintetizzati');
+      };
       mostraPassi();
-      colPassi.append(passi);
-      // Ricette salvate con il testo lungo del sito: si sintetizzano con un tocco.
-      const sintesi = window.Sintesi.riassumi(r.passaggi);
-      if (sintesi.ridotto && sintesi.prima > 80 && sintesi.dopo < sintesi.prima * 0.85) {
-        const lunghi = r.passaggi;
-        const btn = h('button', {
-          class: 'btn block noprint', type: 'button',
-          onclick: async () => {
-            const lungo = r.passaggi === lunghi;
-            r.passaggi = lungo ? sintesi.passaggi : lunghi;
-            r.modificata = Date.now();
-            await dbSalva(r);
-            mostraPassi();
-            btn.textContent = lungo ? 'Rimetti il testo completo' : 'Sintetizza i passaggi';
-          },
-        }, 'Sintetizza i passaggi');
-        colPassi.append(btn);
-      }
+      colPassi.append(passi, azioni);
     }
     else colPassi.append(h('p', { class: 'muted' }, 'Nessun passaggio inserito.'));
 
@@ -1015,10 +1026,50 @@
 
   const mioServizio = () => (LS.get('ricettario.proxy') || '').trim();
 
+  // Sintesi scritta dall'intelligenza artificiale (extra/funzione-sintetizza.ts).
+  const SINTESI = 'https://jfmehzzbujswblutswid.supabase.co/functions/v1/sintetizza';
+  const MESSAGGI_SINTESI = {
+    'manca-chiave': 'La sintesi non è ancora attiva: manca la chiave gratuita.',
+    'chiave-non-valida': 'La chiave della sintesi non è valida: va reinserita su Supabase.',
+    limite: 'Limite gratuito raggiunto per ora: riprova tra qualche minuto.',
+    dati: 'Non c’è abbastanza testo da sintetizzare.',
+  };
+
+  async function sintesiIA({ titolo, ingredienti, passaggi }) {
+    if (navigator.onLine === false) return { ok: false, messaggio: 'Sei offline: per la sintesi serve la connessione.' };
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      const res = await fetch(SINTESI, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ titolo, ingredienti, passaggi }),
+      });
+      const d = await res.json();
+      const l = Array.isArray(d.passaggi) ? d.passaggi.map((x) => String(x).trim()).filter(Boolean) : [];
+      if (res.ok && l.length) return { ok: true, passaggi: l };
+      return { ok: false, messaggio: MESSAGGI_SINTESI[d.errore] || 'La sintesi non è riuscita: riprova tra poco.' };
+    } catch {
+      return { ok: false, messaggio: 'Il servizio di sintesi non risponde: riprova tra poco.' };
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  async function provaSintesi() {
+    try {
+      const d = JSON.parse(await scaricaVia(() => SINTESI, '', 'text', 15000));
+      if (d.stato === 'ok') return 'Sintesi: funziona.';
+      return 'Sintesi: ' + (MESSAGGI_SINTESI[d.stato] || 'il servizio non risponde, riprova tra poco.');
+    } catch {
+      return 'Sintesi: il servizio non risponde.';
+    }
+  }
+
   async function provaFunzione() {
     try {
       const t = await scaricaVia(() => FUNZIONE + '?prova=1', '', 'text', 12000);
-      if (t.trim() === 'ok') return 'Funziona: puoi importare le ricette da link.';
+      if (t.trim() === 'ok') return 'Importazione: funziona.';
     } catch { /* sotto */ }
     return navigator.onLine === false
       ? 'Sei offline: riprova con la connessione.'
@@ -1165,11 +1216,17 @@
         if (dati) x.foto = dati;
         else nuovi.push('Non sono riuscito a salvare la foto: usa il suo link originale oppure sceglila tu.');
       }
-      const sintesi = window.Sintesi.riassumi(x.passaggi);
-      if (sintesi.ridotto) {
-        x.passaggiCompleti = x.passaggi;
-        x.passaggi = sintesi.passaggi;
-        nuovi.push('Preparazione sintetizzata: se manca qualcosa, sotto trovi «Rimetti il testo completo».');
+      if (x.passaggi.join(' ').split(/\s+/).length > 60) {
+        stato.textContent = 'Sintetizzo i passaggi…';
+        const ia = await sintesiIA(x);
+        if (ia.ok) {
+          Object.assign(x, { completi: x.passaggi, passaggi: ia.passaggi, sintesi: true });
+          nuovi.push('Preparazione sintetizzata. Il testo completo resta salvato nella ricetta.');
+        } else {
+          const corta = window.Sintesi.riassumi(x.passaggi);
+          if (corta.ridotto) Object.assign(x, { completi: x.passaggi, passaggi: corta.passaggi });
+          nuovi.push(ia.messaggio + (corta.ridotto ? ' Per ora ho solo accorciato il testo.' : ''));
+        }
       }
       x.avvisi = nuovi;
       ui.bozza = x;
@@ -1278,25 +1335,40 @@
     note.addEventListener('input', () => autoAltezza(note));
 
     // Sintesi dei passaggi, con ritorno al testo completo
-    let completi = r.passaggiCompleti ? r.passaggiCompleti.join('\n') : null;
+    let completi = r.completi && r.completi.length ? r.completi : null;
+    let sintetizzata = !!r.sintesi;
     const btnSintesi = h('button', {
       class: 'btn block', type: 'button',
-      onclick: () => {
-        if (completi !== null) {
-          passaggi.value = completi;
-          completi = null;
-        } else {
-          const prima = passaggi.value;
-          const esito = window.Sintesi.riassumi(righe(prima).map(senzaNumero));
-          if (!esito.ridotto) return toast(prima.trim() ? 'I passaggi sono già brevi' : 'Prima scrivi la preparazione');
-          completi = prima;
+      onclick: async () => {
+        const lungo = completi || righe(passaggi.value).map(senzaNumero);
+        if (!lungo.length) return toast('Prima scrivi la preparazione');
+        btnSintesi.disabled = true;
+        btnSintesi.textContent = 'Sintetizzo…';
+        const esito = await sintesiIA({ titolo: titolo.value, ingredienti: righe(ingredienti.value), passaggi: lungo });
+        btnSintesi.disabled = false;
+        if (esito.ok) {
+          completi = lungo;
+          sintetizzata = true;
           passaggi.value = esito.passaggi.join('\n');
-        }
+          autoAltezza(passaggi);
+        } else toast(esito.messaggio);
         etichettaSintesi();
-        autoAltezza(passaggi);
       },
     });
-    const etichettaSintesi = () => { btnSintesi.textContent = completi !== null ? 'Rimetti il testo completo' : 'Sintetizza i passaggi'; };
+    const btnCompleto = h('button', {
+      class: 'btn block', type: 'button', style: 'margin-top:10px',
+      onclick: () => {
+        passaggi.value = completi.join('\n');
+        completi = null;
+        sintetizzata = false;
+        autoAltezza(passaggi);
+        etichettaSintesi();
+      },
+    }, 'Rimetti il testo completo');
+    const etichettaSintesi = () => {
+      btnSintesi.textContent = sintetizzata ? 'Rifai la sintesi' : 'Sintetizza i passaggi';
+      btnCompleto.hidden = !completi;
+    };
     etichettaSintesi();
 
     const campo = (etichetta, el, suggerimento) =>
@@ -1320,7 +1392,8 @@
       h('div', { class: 'field' },
         h('label', null, h('span', { class: 'lbl' }, 'Preparazione'), passaggi),
         h('div', { style: 'height:10px' }),
-        btnSintesi),
+        btnSintesi,
+        btnCompleto),
       campo('Note', note),
       campo('Link della ricetta originale', fonte),
       h(
@@ -1356,6 +1429,8 @@
         porzioni: parseInt(porzioni.value, 10) || 4,
         ingredienti: righe(ingredienti.value),
         passaggi: righe(passaggi.value).map(senzaNumero),
+        completi: completi || [],
+        sintesi: sintetizzata,
         note: note.value.trim(),
         fonte: url,
         foto,
@@ -1508,7 +1583,7 @@
 
       h('h2', { class: 'sec' }, 'Importazione da link'),
       h('div', { class: 'box' },
-        h('p', null, 'Per leggere una ricetta l’app invia solo l’indirizzo del link al servizio del Ricettario e, se non basta, a un servizio pubblico gratuito.'),
+        h('p', null, 'Per leggere una ricetta l’app invia l’indirizzo del link al servizio del Ricettario e, se non basta, a un servizio pubblico gratuito. Per la sintesi invia titolo, ingredienti e preparazione a Groq, un servizio di intelligenza artificiale.'),
         h('button', {
           class: 'btn block', type: 'button',
           onclick: async (e) => {
@@ -1517,7 +1592,7 @@
             const b = e.currentTarget;
             b.disabled = true;
             esitoServizio.textContent = 'Controllo…';
-            esitoServizio.textContent = v ? await provaServizio(v) : await provaFunzione();
+            esitoServizio.textContent = (v ? await provaServizio(v) : await provaFunzione()) + ' ' + (await provaSintesi());
             b.disabled = false;
           },
         }, 'Prova il servizio'),
@@ -1560,7 +1635,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.4')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 4')
     );
     return radice;
   }
