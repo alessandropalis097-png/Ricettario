@@ -44,6 +44,12 @@
   unita('panetto', 'panetti');
   unita('cubetto', 'cubetti');
   unita('bottiglia', 'bottiglie');
+  unita('rotolo', 'rotoli');
+  unita('filo', 'fili');
+  unita('gambo', 'gambi');
+  unita('cespo', 'cespi');
+  unita('vaschetta', 'vaschette');
+  unita('tazzina', 'tazzine');
 
   const METRICHE = new Set(['g', 'kg', 'ml', 'l', 'cl', 'dl']);
   // "2 noci" sono due noci, "1 noce di burro" è una quantità: serve il "di"
@@ -95,6 +101,31 @@
     return null;
   }
 
+  const N_CODA = '\\d+(?:[.,]\\d+)?(?:\\s+\\d+\\/\\d+|\\/\\d+|\\s*[-–—]\\s*\\d+(?:[.,]\\d+)?)?';
+  const CODA = new RegExp('^(.*[^\\s\\d:,])\\s*[:,]?\\s+(' + N_CODA + ')\\s*(?:([a-zà-ÿ]+)\\.?(?:\\s+(.+))?)?$', 'i');
+  const CODA_ZERI = new RegExp('^(.*\\b0{1,2}|.*\\btipo \\d)\\s*[:,]?\\s+(' + N_CODA + ')\\s*(?:([a-zà-ÿ]+)\\.?(?:\\s+(.+))?)?$', 'i');
+  const MISURA_CODA = /^(?:piccol|grand|medi|abbondant|ras|colm|circa|inter|cubetti|fette)/i;
+
+  // Nome prima e quantità dopo, come scrivono molti siti italiani.
+  function leggiCoda(s) {
+    const m = s.match(CODA_ZERI) || s.match(CODA);
+    if (!m) return null;
+    const [, nome, num, parola, resto] = m;
+    if (/^0+$/.test(num) || (!parola && /\btipo$/i.test(nome))) return null; // "farina 00", "farina tipo 1"
+    const n = leggiNumero(num);
+    if (!n || !n.v) return null;
+    let unit = null;
+    let nota = '';
+    if (parola) {
+      unit = ALIAS[parola.toLowerCase()] || null;
+      if (unit) nota = resto || '';
+      else if (MISURA_CODA.test(parola)) nota = [parola, resto].filter(Boolean).join(' ');
+      else return null;
+    }
+    nota = nota.replace(/^\((.*)\)$/, '$1').trim();
+    return { nome, qty: n.v, qtyMax: n.max != null ? n.max : null, unit, nota: /^circa$/i.test(nota) ? '' : nota };
+  }
+
   function parseLine(riga) {
     const raw = String(riga == null ? '' : riga).trim();
     if (!raw) return null;
@@ -108,6 +139,7 @@
       .replace(/^[-–•*·]\s*/, '')
       .replace(/[½¼¾⅓⅔⅛]/g, m => ' ' + FRAZIONI[m] + ' ')
       .replace(/\s+/g, ' ')
+      .replace(/^(?:circa|n[.°])\s*(?=\d)/i, '')
       .trim();
 
     let qb = false;
@@ -138,12 +170,15 @@
       }
     }
 
-    // Quantità in fondo alla riga: "Spaghetti 320 g"
+    // Quantità in fondo alla riga: "Spaghetti 320 g", "Tuorli 6", "Aglio 1 spicchio", "Cipolle 1 piccola"
     if (qty === null && !qb) {
-      if ((m = rest.match(/^(.*\S)\s+(\d+(?:[.,]\d+)?)\s*(g|gr|kg|ml|l|lt|cl|dl)\.?$/i))) {
-        qty = numero(m[2]);
-        unit = ALIAS[m[3].toLowerCase()];
-        rest = m[1];
+      const coda = leggiCoda(rest);
+      if (coda) {
+        qty = coda.qty;
+        qtyMax = coda.qtyMax;
+        unit = coda.unit;
+        rest = coda.nome;
+        if (coda.nota) note.push(coda.nota);
       }
     }
 
@@ -161,6 +196,7 @@
               note.push('da ' + m[1].replace(/\s+/g, ' '));
               rest = rest.slice(m[0].length);
             }
+            rest = rest.replace(/^circa\s+/i, '');
             // "da tavola", "raso", "abbondante"...
             rest = rest.replace(
               /^(?:(?:da\s+[a-zà-ÿ]+|rasi|raso|rasa|colmi|colmo|abbondanti?|scarsi|scarso)\s*)+/i,

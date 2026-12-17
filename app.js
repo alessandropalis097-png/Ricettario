@@ -1,9 +1,10 @@
-/* Ricettario — tappa 1: ricettario, scheda ricetta, inserimento manuale, stampa, backup.
+/* Ricettario: elenco, scheda ricetta, importazione da link, lista della spesa, stampa, backup.
    I dati restano sul dispositivo (IndexedDB). Nessun server, nessun account. */
 (() => {
   'use strict';
 
   const I = window.Ingredienti;
+  const S = window.Spesa;
   const $ = (sel, root = document) => root.querySelector(sel);
 
   const CATEGORIE = [
@@ -381,7 +382,7 @@
     if (!r) return nonTrovata();
     document.title = r.titolo;
 
-    let persone = r.porzioni;
+    let persone = nellaSpesa(r.id) ? nellaSpesa(r.id).persone : r.porzioni;
     const radice = h('article');
     radice.append(h('a', { class: 'back noprint', href: '#/' }, '‹ Ricettario'));
     if (r.foto) radice.append(h('img', { class: 'hero', src: r.foto, alt: '' }));
@@ -411,7 +412,25 @@
       nPers.textContent = String(persone);
       nota.textContent = persone !== r.porzioni ? `Ricetta originale per ${r.porzioni}` : '';
       elenco.replaceChildren(...righeIngredienti(r.ingredienti, persone / r.porzioni));
+      const c = nellaSpesa(r.id);
+      btnSpesa.textContent = !c ? 'Aggiungi alla spesa' : c.persone === persone ? 'Togli dalla spesa' : `Aggiorna la spesa a ${persone}`;
+      btnSpesa.classList.toggle('primary', !c || c.persone !== persone);
     };
+    const btnSpesa = h('button', {
+      class: 'btn block noprint',
+      type: 'button',
+      onclick: () => {
+        const c = nellaSpesa(r.id);
+        if (c && c.persone === persone) {
+          togliDaSpesa(r.id);
+          toast('Tolta dalla spesa');
+        } else {
+          mettiInSpesa(r.id, persone);
+          toast(c ? 'Spesa aggiornata' : 'Aggiunta alla spesa');
+        }
+        disegna();
+      },
+    });
     const cambia = (d) => {
       persone = Math.min(99, Math.max(1, persone + d));
       disegna();
@@ -434,7 +453,7 @@
         nota
       )
     );
-    if (r.ingredienti.length) colIngr.append(elenco);
+    if (r.ingredienti.length) colIngr.append(elenco, h('div', { class: 'spesa-btn noprint' }, btnSpesa));
     else colIngr.append(h('p', { class: 'muted' }, 'Nessun ingrediente inserito.'));
     disegna();
 
@@ -476,6 +495,7 @@
           onclick: async () => {
             if (!confirm(`Eliminare «${r.titolo}»? Non si può annullare.`)) return;
             await dbElimina(r.id);
+            togliDaSpesa(r.id);
             await ricarica();
             location.hash = '#/';
             toast('Ricetta eliminata');
@@ -483,6 +503,458 @@
         }, 'Elimina')
       )
     );
+    return radice;
+  }
+
+  /* ---------- lista della spesa: dati ----------
+     Si salvano le ricette scelte e ciò che l'utente ha toccato; le voci si ricalcolano ogni volta.
+     voci[chiave] = { per, stato: 'ho' | 'manca', preso, qta, nome, via }
+     "per" è la quantità a cui si riferisce la scelta: se cambia, la voce torna da controllare. */
+
+  const K_SPESA = 'ricettario.spesa';
+  const K_PREF = 'ricettario.preferenze';
+  const oggetto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  function pulisciSpesa(g) {
+    g = oggetto(g);
+    const voci = {};
+    for (const [k, v] of Object.entries(oggetto(g.voci))) {
+      const o = oggetto(v);
+      voci[k] = {
+        per: String(o.per || ''),
+        stato: o.stato === 'ho' || o.stato === 'manca' ? o.stato : null,
+        preso: !!o.preso,
+        via: !!o.via,
+        qta: typeof o.qta === 'string' ? o.qta.slice(0, 80) : null,
+        nome: typeof o.nome === 'string' && o.nome.trim() ? o.nome.slice(0, 120) : null,
+      };
+    }
+    return {
+      ricette: (Array.isArray(g.ricette) ? g.ricette : [])
+        .filter((x) => x && x.id)
+        .map((x) => ({ id: String(x.id), persone: Math.min(99, Math.max(1, Math.round(Number(x.persone)) || 4)) })),
+      extra: (Array.isArray(g.extra) ? g.extra : []).map((x) => String(x).trim().slice(0, 200)).filter(Boolean),
+      voci,
+      modo: g.modo === 'spesa' ? 'spesa' : 'casa',
+      persone: Math.min(99, Math.max(1, Math.round(Number(g.persone)) || 4)),
+    };
+  }
+  function pulisciPref(g) {
+    g = oggetto(g);
+    const testi = (o) => Object.fromEntries(Object.entries(oggetto(o)).map(([k, v]) => [k, String(v).slice(0, 120)]));
+    return { sempre: testi(g.sempre), reparti: testi(g.reparti) };
+  }
+  function leggiJson(k) {
+    try { return JSON.parse(LS.get(k) || 'null'); } catch { return null; }
+  }
+
+  let spesa = pulisciSpesa(leggiJson(K_SPESA));
+  let pref = pulisciPref(leggiJson(K_PREF));
+
+  function salvaSpesa() {
+    LS.set(K_SPESA, JSON.stringify(spesa));
+    aggiornaPallino();
+  }
+  const salvaPref = () => LS.set(K_PREF, JSON.stringify(pref));
+  const nellaSpesa = (id) => spesa.ricette.find((x) => x.id === id);
+
+  function mettiInSpesa(id, persone) {
+    const c = nellaSpesa(id);
+    if (c) c.persone = persone;
+    else spesa.ricette.push({ id, persone });
+    salvaSpesa();
+  }
+  function togliDaSpesa(id) {
+    spesa.ricette = spesa.ricette.filter((x) => x.id !== id);
+    salvaSpesa();
+  }
+
+  // Voci pronte da mostrare: stato = 'compra' | 'ho' | 'verifica'
+  function vociSpesa() {
+    const scelte = spesa.ricette
+      .map((s) => [s, ricette.find((r) => r.id === s.id)])
+      .filter(([, r]) => r)
+      .map(([s, r]) => ({ titolo: r.titolo, fattore: s.persone / r.porzioni, ingredienti: r.ingredienti }));
+    return S.genera(scelte, spesa.extra, pref)
+      .map((v) => {
+        const salvata = spesa.voci[v.key];
+        const o = salvata && salvata.per === v.qta ? salvata : {};
+        const base = v.sempre ? 'ho' : v.dispensa ? 'verifica' : 'compra';
+        return {
+          ...v,
+          calcolata: v.qta,
+          nome: (salvata && salvata.nome) || v.nome,
+          qta: o.qta != null ? o.qta : v.qta,
+          stato: o.stato === 'ho' ? 'ho' : o.stato === 'manca' ? 'compra' : base,
+          preso: !!o.preso,
+          via: !!o.via,
+        };
+      })
+      .filter((v) => !v.via);
+  }
+
+  function segna(v, cambi) {
+    const prima = spesa.voci[v.key];
+    const valida = prima && prima.per === v.calcolata ? prima : { nome: prima ? prima.nome : null };
+    spesa.voci[v.key] = { ...valida, per: v.calcolata, ...cambi };
+    salvaSpesa();
+  }
+
+  function aggiornaPallino() {
+    const el = $('#conta-spesa');
+    if (!el) return;
+    const n = vociSpesa().filter((v) => v.stato === 'compra' && !v.preso).length;
+    el.textContent = n > 99 ? '99+' : String(n);
+    el.hidden = !n;
+  }
+
+  function perReparto(voci) {
+    return S.NOMI_REPARTI.map((r) => [r, voci.filter((v) => v.reparto === r)]).filter(([, l]) => l.length);
+  }
+
+  function testoSpesa() {
+    const voci = vociSpesa();
+    const riga = (v) => '- ' + v.nome + (v.qta ? ': ' + v.qta : '');
+    const blocchi = perReparto(voci.filter((v) => v.stato === 'compra' && !v.preso)).map(([r, l]) => r.toUpperCase() + '\n' + l.map(riga).join('\n'));
+    const verifica = voci.filter((v) => v.stato === 'verifica');
+    if (verifica.length) blocchi.push('DA VERIFICARE IN CASA\n' + verifica.map(riga).join('\n'));
+    return blocchi.length ? 'Lista della spesa\n\n' + blocchi.join('\n\n') : '';
+  }
+
+  async function copia(testo) {
+    try {
+      await navigator.clipboard.writeText(testo);
+      return true;
+    } catch {
+      const ta = h('textarea', { style: 'position:fixed;opacity:0', readonly: true });
+      ta.value = testo;
+      document.body.append(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { /* ignora */ }
+      ta.remove();
+      return ok;
+    }
+  }
+
+  async function condividiSpesa() {
+    const testo = testoSpesa();
+    if (!testo) return toast('Non c’è nulla da condividere');
+    if (navigator.share) {
+      try {
+        await navigator.share({ text: testo });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    toast((await copia(testo)) ? 'Lista copiata: incollala dove vuoi' : 'Non riesco a condividere da qui');
+  }
+
+  /* ---------- lista della spesa: viste ---------- */
+
+  function contatore(valore, cambia, etichetta) {
+    const n = h('span', { class: 'n', 'aria-live': 'polite' }, String(valore));
+    const passo = (d) => {
+      const nuovo = Math.min(99, Math.max(1, valore + d));
+      if (nuovo === valore) return;
+      valore = nuovo;
+      n.textContent = String(nuovo);
+      cambia(nuovo);
+    };
+    return h('div', { class: 'stepper', role: 'group', 'aria-label': etichetta },
+      h('button', { type: 'button', 'aria-label': 'Meno persone', onclick: () => passo(-1) }, '−'),
+      n,
+      h('button', { type: 'button', 'aria-label': 'Più persone', onclick: () => passo(1) }, '+'));
+  }
+
+  function vistaScegli() {
+    const radice = h('div');
+    const conta = h('p', { class: 'sub', role: 'status' });
+    radice.append(
+      h('a', { class: 'back', href: '#/spesa' }, '‹ Spesa'),
+      h('header', { class: 'pagehead' }, h('h1', { class: 'page-title' }, 'Scegli le ricette'), conta)
+    );
+    const aggiornaConta = () => {
+      const n = spesa.ricette.filter((s) => ricette.some((r) => r.id === s.id)).length;
+      conta.textContent = n === 0 ? 'Tocca le ricette da cucinare.' : n === 1 ? '1 ricetta scelta' : `${n} ricette scelte`;
+    };
+    const lista = h('div', { class: 'list' });
+    let q = '';
+    const disegna = () => {
+      const l = ricette
+        .filter((r) => r.titolo.toLowerCase().includes(q))
+        .sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'));
+      lista.replaceChildren(...(l.length ? l.map(rigaScelta) : [h('p', { class: 'muted' }, 'Nessuna ricetta trovata.')]));
+    };
+    function rigaScelta(r) {
+      const riga = h('div', { class: 'scelta' });
+      const ridisegna = () => {
+        const s = nellaSpesa(r.id);
+        riga.classList.toggle('on', !!s);
+        riga.replaceChildren(
+          h('button', {
+            type: 'button', class: 'scelta-btn', 'aria-pressed': String(!!s),
+            onclick: () => {
+              if (s) togliDaSpesa(r.id);
+              else mettiInSpesa(r.id, spesa.persone);
+              ridisegna();
+              aggiornaConta();
+            },
+          },
+          h('span', { class: 'spunta', 'aria-hidden': 'true' }, s ? '✓' : ''),
+          h('span', { class: 'scelta-testo' },
+            h('span', { class: 'ctitle' }, r.titolo),
+            h('span', { class: 'cmeta' }, [r.categoria, fmtTempo(r.tempo)].filter(Boolean).join(' · ')))),
+          s ? h('div', { class: 'scelta-pers' }, h('span', { class: 'muted small' }, 'Persone'),
+            contatore(s.persone, (n) => mettiInSpesa(r.id, n), `Persone per ${r.titolo}`)) : ''
+        );
+      };
+      ridisegna();
+      return riga;
+    }
+    aggiornaConta();
+    disegna();
+    radice.append(
+      h('div', { class: 'persone-tutte' },
+        h('span', null, 'Persone per tutte'),
+        contatore(spesa.persone, (n) => {
+          spesa.persone = n;
+          spesa.ricette.forEach((s) => { s.persone = n; });
+          salvaSpesa();
+          disegna();
+        }, 'Persone per tutte le ricette')),
+      h('input', {
+        type: 'search', class: 'input', placeholder: 'Cerca per titolo', 'aria-label': 'Cerca ricette per titolo', autocomplete: 'off',
+        oninput: (e) => { q = e.target.value.trim().toLowerCase(); disegna(); },
+      }),
+      h('div', { style: 'height:12px' }),
+      lista,
+      h('div', { class: 'formbar' }, h('div', null, h('a', { class: 'btn primary', href: '#/spesa' }, 'Fatto')))
+    );
+    return radice;
+  }
+
+  function vistaSpesa() {
+    document.title = 'Lista della spesa';
+    const radice = h('div');
+    const contenuto = h('div');
+    const sotto = h('p', { class: 'sub', role: 'status' });
+    radice.append(h('header', { class: 'pagehead' }, h('h1', { class: 'page-title' }, 'Spesa'), sotto), contenuto);
+
+    function aggiungiAMano() {
+      const campo = h('input', {
+        class: 'input', type: 'text', autocomplete: 'off', enterkeyhint: 'done', maxlength: '200',
+        placeholder: 'Aggiungi altro, es. 2 l latte', 'aria-label': 'Aggiungi una voce alla lista',
+      });
+      return h('form', {
+        class: 'aggiungi',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const t = campo.value.trim();
+          if (!t) return;
+          const nuova = S.genera([], [t], pref)[0];
+          if (!nuova) return toast('Non riesco a leggere questa voce');
+          spesa.extra.push(t);
+          // Se l'avevi tolta o segnata come «ce l'ho», riscriverla vuol dire che serve.
+          const v = S.genera(vociScelte(), spesa.extra, pref).find((x) => x.key === nuova.key);
+          if (v) spesa.voci[v.key] = { nome: (spesa.voci[v.key] || {}).nome || null, per: v.qta, stato: 'manca' };
+          salvaSpesa();
+          disegna();
+          const c = contenuto.querySelector('.aggiungi input');
+          if (c) c.focus();
+          toast(nuova.nome + ' in lista');
+        },
+      }, campo, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Aggiungi' }, '+'));
+    }
+
+    function vociScelte() {
+      return spesa.ricette.map((s) => [s, ricette.find((r) => r.id === s.id)]).filter(([, r]) => r)
+        .map(([s, r]) => ({ titolo: r.titolo, fattore: s.persone / r.porzioni, ingredienti: r.ingredienti }));
+    }
+
+    const etichetta = (v, conRicette) => h('span', { class: 'vt' },
+      h('span', { class: 'vn' }, v.nome),
+      conRicette && v.ricette.length ? h('span', { class: 'vr' }, v.ricette.join(', ')) : null);
+
+    const altro = (v) => h('button', {
+      type: 'button', class: 'puntini', 'aria-label': `Modifica ${v.nome}`, onclick: () => foglio(v),
+    }, '⋯');
+
+    // In casa: si decide che cosa serve davvero.
+    function rigaCasa(v) {
+      const scegli = (stato) => {
+        segna(v, { stato, preso: false });
+        disegna();
+      };
+      const pulsante = (testo, attivo, stato) => h('button', {
+        type: 'button', class: 'mini' + (attivo ? ' on' : ''), 'aria-pressed': String(attivo),
+        'aria-label': `${testo}: ${v.nome}`, onclick: () => scegli(stato),
+      }, testo);
+      if (!v.dispensa && !v.sempre) {
+        const ho = v.stato === 'ho';
+        return h('li', { class: 'voce una' + (ho ? ' ho' : '') },
+          h('button', { type: 'button', class: 'voce-info', 'aria-label': `Modifica ${v.nome}`, onclick: () => foglio(v) },
+            etichetta(v, true), h('span', { class: 'vq' }, v.qta)),
+          pulsante('Ce l’ho', ho, ho ? 'manca' : 'ho'));
+      }
+      return h('li', { class: 'voce' + (v.stato === 'ho' ? ' ho' : '') },
+        h('button', { type: 'button', class: 'voce-info', 'aria-label': `Modifica ${v.nome}`, onclick: () => foglio(v) },
+          etichetta(v, true), h('span', { class: 'vq' }, v.qta)),
+        h('div', { class: 'minis' },
+          pulsante('Ce l’ho', v.stato === 'ho', 'ho'),
+          pulsante('Compra', v.stato === 'compra', 'manca')));
+    }
+
+    // Al supermercato: un tocco e la voce è nel carrello.
+    function rigaSpesa(v) {
+      return h('li', { class: 'voce spesa' + (v.preso ? ' preso' : '') },
+        h('button', {
+          type: 'button', class: 'prendi', 'aria-pressed': String(v.preso),
+          onclick: () => {
+            segna(v, { preso: !v.preso, stato: 'manca' });
+            disegna();
+          },
+        }, h('span', { class: 'spunta', 'aria-hidden': 'true' }, v.preso ? '✓' : ''), etichetta(v, false), h('span', { class: 'vq' }, v.qta)),
+        altro(v));
+    }
+
+    function foglio(v) {
+      const nome = h('input', { class: 'input', type: 'text', value: v.nome, maxlength: '120', autocomplete: 'off' });
+      const qta = h('input', { class: 'input', type: 'text', value: v.qta, maxlength: '80', autocomplete: 'off', placeholder: 'es. 500 g' });
+      const reparto = h('select', { class: 'input' }, S.NOMI_REPARTI.map((r) => h('option', { value: r, selected: r === v.reparto }, r)));
+      const sempre = h('input', { type: 'checkbox', id: 'sempre-in-casa', checked: v.sempre });
+      const d = h('dialog', { class: 'foglio', tabindex: '-1', autofocus: true, 'aria-label': `Modifica ${v.nome}` });
+      const chiudi = () => { d.close(); d.remove(); };
+      d.append(
+        h('h2', { class: 'foglio-titolo' }, v.nome),
+        v.righe.length ? h('ul', { class: 'origine' }, v.righe.map((r) => h('li', null, h('span', null, r.testo), h('span', { class: 'muted' }, r.da || 'aggiunto da te')))) : null,
+        h('div', { class: 'two' },
+          h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Nome'), nome),
+          h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Quantità'), qta)),
+        h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Reparto'), reparto),
+        h('label', { class: 'check', for: 'sempre-in-casa' }, sempre, h('span', null, 'Ce l’ho sempre in casa')),
+        h('div', { class: 'foglio-azioni' },
+          h('button', {
+            class: 'btn danger', type: 'button',
+            onclick: () => {
+              segna(v, { via: true });
+              // le voci scritte a mano si tolgono davvero
+              spesa.extra = spesa.extra.filter((t) => !S.genera([], [t], pref).some((x) => x.key === v.key));
+              salvaSpesa();
+              chiudi();
+              disegna();
+            },
+          }, 'Togli'),
+          h('button', { class: 'btn', type: 'button', onclick: chiudi }, 'Annulla'),
+          h('button', {
+            class: 'btn primary', type: 'button',
+            onclick: () => {
+              const cambi = {};
+              const n = nome.value.trim();
+              const t = qta.value.trim();
+              if (n && n !== v.nome) cambi.nome = n;
+              if (t !== v.qta) cambi.qta = t;
+              if (reparto.value !== v.reparto) pref.reparti[v.key] = reparto.value;
+              if (sempre.checked !== v.sempre) {
+                if (sempre.checked) pref.sempre[v.key] = n || v.nome;
+                else delete pref.sempre[v.key];
+                cambi.stato = null;
+              }
+              salvaPref();
+              segna(v, cambi);
+              chiudi();
+              disegna();
+            },
+          }, 'Salva')));
+      d.addEventListener('click', (e) => { if (e.target === d) chiudi(); });
+      d.addEventListener('close', () => d.remove());
+      document.body.append(d);
+      d.showModal();
+      d.focus(); // niente tastiera finché non si tocca un campo
+    }
+
+    function disegna() {
+      const scelte = spesa.ricette.map((s) => [s, ricette.find((r) => r.id === s.id)]).filter(([, r]) => r);
+      const voci = vociSpesa();
+      const compra = voci.filter((v) => v.stato === 'compra');
+      const verifica = voci.filter((v) => v.stato === 'verifica');
+      const presi = compra.filter((v) => v.preso).length;
+
+      if (!scelte.length && !spesa.extra.length) {
+        sotto.textContent = 'Scegli le ricette e la lista si fa da sola.';
+        contenuto.replaceChildren(
+          ricette.length
+            ? h('div', { class: 'vuoto' },
+                h('p', null, 'Gli ingredienti uguali vengono sommati e divisi per reparto.'),
+                h('a', { class: 'btn primary', href: '#/spesa/ricette' }, 'Scegli le ricette'))
+            : h('div', { class: 'vuoto' },
+                h('p', null, 'Prima aggiungi almeno una ricetta al ricettario.'),
+                h('a', { class: 'btn primary', href: '#/new' }, 'Aggiungi ricetta')),
+          aggiungiAMano());
+        return;
+      }
+
+      const inCasa = spesa.modo === 'casa';
+      sotto.textContent = inCasa
+        ? `${compra.length} da comprare` + (verifica.length ? ` · ${verifica.length} da verificare` : '')
+        : presi === compra.length && compra.length ? 'Hai preso tutto.' : `${presi} di ${compra.length} nel carrello`;
+
+      const modo = (id, testo) => h('button', {
+        type: 'button', class: spesa.modo === id ? 'on' : '', 'aria-pressed': String(spesa.modo === id),
+        onclick: () => { spesa.modo = id; salvaSpesa(); disegna(); window.scrollTo(0, 0); },
+      }, testo);
+      const parti = [h('div', { class: 'modi', role: 'group', 'aria-label': 'Fase' }, modo('casa', 'Controlla in casa'), modo('spesa', 'Al supermercato'))];
+
+      if (inCasa) {
+        parti.push(h('section', { class: 'box ricette-spesa' },
+          scelte.map(([s, r]) => h('div', { class: 'rs' },
+            h('a', { href: '#/r/' + encodeURIComponent(r.id) }, r.titolo),
+            contatore(s.persone, (n) => { mettiInSpesa(r.id, n); disegna(); }, `Persone per ${r.titolo}`),
+            h('button', { type: 'button', class: 'puntini', 'aria-label': `Togli ${r.titolo} dalla spesa`, onclick: () => { togliDaSpesa(r.id); disegna(); } }, '×'))),
+          h('a', { class: 'btn block', href: '#/spesa/ricette' }, scelte.length ? 'Cambia ricette' : 'Scegli le ricette')));
+        // Le voci di dispensa restano insieme anche dopo la scelta, così non saltano sotto le dita.
+        const dispensa = voci.filter((v) => v.dispensa || v.sempre);
+        const resto = voci.filter((v) => !v.dispensa && !v.sempre);
+        if (dispensa.length) {
+          parti.push(h('h2', { class: 'sec' }, 'Dispensa da verificare'), h('ul', { class: 'voci' }, dispensa.map(rigaCasa)));
+        }
+        for (const [r, l] of perReparto(resto)) parti.push(h('h2', { class: 'sec' }, r), h('ul', { class: 'voci' }, l.map(rigaCasa)));
+      } else {
+        if (verifica.length) {
+          parti.push(h('div', { class: 'avviso' },
+            h('p', null, 'Non hai ancora verificato in casa: ' + verifica.map((v) => v.nome.toLowerCase()).join(', ') + '.')));
+        }
+        for (const [r, l] of perReparto(compra)) {
+          parti.push(h('h2', { class: 'sec' + (l.every((v) => v.preso) ? ' fatto' : '') }, r), h('ul', { class: 'voci' }, l.map(rigaSpesa)));
+        }
+        if (!compra.length) parti.push(h('p', { class: 'muted' }, 'Non c’è nulla da comprare.'));
+      }
+
+      parti.push(
+        aggiungiAMano(),
+        h('div', { class: 'actions noprint' },
+          h('button', { class: 'btn primary', type: 'button', onclick: condividiSpesa }, 'Condividi'),
+          h('button', {
+            class: 'btn', type: 'button',
+            onclick: async () => {
+              const t = testoSpesa();
+              toast(!t ? 'Non c’è nulla da copiare' : (await copia(t)) ? 'Lista copiata' : 'Non riesco a copiare da qui');
+            },
+          }, 'Copia testo'),
+          h('button', {
+            class: 'btn danger', type: 'button',
+            onclick: () => {
+              if (!confirm('Svuotare la lista della spesa? Le ricette restano nel ricettario.')) return;
+              spesa = pulisciSpesa({ persone: spesa.persone });
+              salvaSpesa();
+              disegna();
+              window.scrollTo(0, 0);
+            },
+          }, 'Svuota lista')));
+      contenuto.replaceChildren(...parti);
+    }
+    disegna();
     return radice;
   }
 
@@ -514,12 +986,28 @@
   // Il browser non può leggere direttamente altri siti: la pagina passa da un servizio di appoggio.
   const PROXY_PUBBLICI = [
     (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-    (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
   ];
+
+  const mioServizio = () => (LS.get('ricettario.proxy') || '').trim();
+
+  // Controlla che il servizio Cloudflare sia pubblicato con il codice giusto.
+  async function provaServizio(indirizzo) {
+    const prova = 'https://alessandropalis097-png.github.io/Ricettario/manifest.webmanifest';
+    try {
+      const testo = await scaricaVia((u) => indirizzo + (indirizzo.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(u), prova, 'text', 12000);
+      if (/hello world/i.test(testo)) return 'Il servizio risponde, ma contiene ancora il testo di prova «Hello World»: va sostituito con il codice del file servizio-cloudflare.js, poi «Deploy».';
+      if (/"name"\s*:/.test(testo)) return 'Funziona. Ora puoi importare le ricette da link.';
+      return 'Il servizio risponde, ma non con il codice giusto: incolla di nuovo quello del file servizio-cloudflare.js, poi «Deploy».';
+    } catch {
+      return navigator.onLine === false
+        ? 'Sei offline: riprova con la connessione.'
+        : 'Non risponde nel modo giusto. Controlla l’indirizzo; se è corretto, nel servizio c’è ancora il codice di prova: incolla quello del file servizio-cloudflare.js, poi «Deploy».';
+    }
+  }
 
   function elencoProxy() {
     const lista = [];
-    const mio = (LS.get('ricettario.proxy') || '').trim();
+    const mio = mioServizio();
     if (/^https:\/\//i.test(mio)) lista.push((u) => mio + (mio.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(u));
     return lista.concat(PROXY_PUBBLICI);
   }
@@ -557,7 +1045,9 @@
       motivo: 'rete',
       dettaglio: navigator.onLine === false
         ? 'Sei offline: per importare una ricetta serve la connessione.'
-        : 'Non riesco a scaricare la pagina. Può essere un problema di connessione o il sito blocca gli accessi automatici.',
+        : mioServizio()
+          ? 'Non riesco a scaricare la pagina. Il sito potrebbe bloccare gli accessi automatici: prova con un’altra fonte. Se succede con tutti i siti, usa «Prova il servizio» nelle Impostazioni.'
+          : 'Non riesco a scaricare la pagina: il servizio pubblico gratuito non risponde. Per importare in modo affidabile serve il tuo servizio personale, da inserire nelle Impostazioni.',
     };
   }
 
@@ -827,7 +1317,7 @@
 
   async function esporta() {
     const nome = `ricettario-${new Date().toISOString().slice(0, 10)}.json`;
-    const file = new File([JSON.stringify({ app: 'ricettario', versione: 1, esportato: new Date().toISOString(), ricette })], nome, {
+    const file = new File([JSON.stringify({ app: 'ricettario', versione: 1, esportato: new Date().toISOString(), ricette, spesa, preferenze: pref })], nome, {
       type: 'application/json',
     });
     try {
@@ -867,6 +1357,13 @@
       }
       if (daSalvare.length) await dbSalvaMolte(daSalvare);
       await ricarica();
+      if (dati.preferenze) {
+        const p = pulisciPref(dati.preferenze);
+        pref = { sempre: { ...p.sempre, ...pref.sempre }, reparti: { ...p.reparti, ...pref.reparti } };
+        salvaPref();
+      }
+      if (dati.spesa && !spesa.ricette.length && !spesa.extra.length) spesa = pulisciSpesa(dati.spesa);
+      salvaSpesa();
       toast(`Importate: ${nuove} nuove, ${aggiornate} aggiornate`);
       route();
     } catch {
@@ -891,6 +1388,38 @@
           : 'Il browser potrebbe cancellare i dati se lo spazio scarseggia: fai backup ogni tanto.';
       });
     }
+
+    const esitoServizio = h('p', { class: 'small', role: 'status' });
+    const campoServizio = h('input', {
+      id: 'proxy-mio', class: 'input', type: 'url', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off',
+      placeholder: 'https://…workers.dev', value: mioServizio(),
+      onchange: () => salvaServizio(),
+    });
+    function salvaServizio() {
+      const grezzo = campoServizio.value.trim();
+      const v = grezzo ? normalizzaUrl(grezzo.replace(/^http:/i, 'https:')) : '';
+      if (v === null) { toast('L’indirizzo non sembra valido'); return false; }
+      campoServizio.value = v;
+      if (v !== mioServizio()) {
+        LS.set('ricettario.proxy', v);
+        toast(v ? 'Servizio salvato' : 'Servizio rimosso');
+      }
+      return true;
+    }
+
+    const boxSempre = h('div', { class: 'box' });
+    const disegnaSempre = () => {
+      const voci = Object.entries(pref.sempre).sort((a, b) => a[1].localeCompare(b[1], 'it'));
+      boxSempre.replaceChildren(
+        h('p', { class: voci.length ? '' : 'muted' }, voci.length
+          ? 'Questi ingredienti non finiscono tra le cose da comprare. Tocca per togliere.'
+          : 'Nella lista della spesa tocca un ingrediente e attiva «Ce l’ho sempre in casa»: da allora non finirà più tra le cose da comprare.'),
+        voci.length ? h('div', { class: 'sempre' }, voci.map(([k, nome]) => h('button', {
+          type: 'button', class: 'chip', 'aria-label': `Togli ${nome}`,
+          onclick: () => { delete pref.sempre[k]; salvaPref(); aggiornaPallino(); disegnaSempre(); },
+        }, nome + ' ×'))) : '');
+    };
+    disegnaSempre();
 
     radice.append(
       h('h2', { class: 'sec' }, 'Backup'),
@@ -918,18 +1447,26 @@
         h('p', null, 'Per leggere le ricette l’app scarica la pagina tramite servizi gratuiti di terze parti: a loro arriva solo l’indirizzo del link che importi.'),
         h('label', { class: 'field', for: 'proxy-mio' },
           h('span', { class: 'lbl' }, 'Il tuo servizio personale (facoltativo)'),
-          h('input', {
-            id: 'proxy-mio', class: 'input', type: 'url', inputmode: 'url', autocapitalize: 'off',
-            placeholder: 'https://…workers.dev', value: LS.get('ricettario.proxy') || '',
-            onchange: (e) => {
-              const v = e.target.value.trim();
-              if (v && !/^https:\/\//i.test(v)) return toast('L’indirizzo deve iniziare con https://');
-              LS.set('ricettario.proxy', v);
-              toast(v ? 'Servizio salvato' : 'Servizio rimosso');
-            },
-          }),
-          h('p', { class: 'hint' }, 'Se l’importazione smette di funzionare, un servizio tuo (gratuito su Cloudflare) è più affidabile. Posso guidarti.'))
+          campoServizio,
+          h('p', { class: 'hint' }, 'Gratuito su Cloudflare, molto più affidabile del servizio pubblico.')),
+        h('button', {
+          class: 'btn block', type: 'button',
+          onclick: async (e) => {
+            if (!salvaServizio()) return;
+            const v = mioServizio();
+            if (!v) { esitoServizio.textContent = 'Prima inserisci l’indirizzo del tuo servizio.'; return; }
+            const b = e.currentTarget;
+            b.disabled = true;
+            esitoServizio.textContent = 'Controllo…';
+            esitoServizio.textContent = await provaServizio(v);
+            b.disabled = false;
+          },
+        }, 'Prova il servizio'),
+        esitoServizio
       ),
+
+      h('h2', { class: 'sec' }, 'Sempre in casa'),
+      boxSempre,
 
       h('h2', { class: 'sec' }, 'Installa come app'),
       h('div', { class: 'box' },
@@ -951,13 +1488,15 @@
             if (!confirm('Eliminare TUTTE le ricette? Non si può annullare.')) return;
             if (!confirm('Ultima conferma: eliminare definitivamente tutto?')) return;
             await dbSvuota();
+            spesa.ricette = [];
+            salvaSpesa();
             await ricarica();
             toast('Archivio svuotato');
             route();
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 1')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3')
     );
     return radice;
   }
@@ -1013,6 +1552,8 @@
     if (nome !== 'new') ui.bozza = null;
     if (view.firstChild && view.dataset.vista === 'elenco') ui.scroll = window.scrollY;
     document.title = 'Ricettario';
+    document.querySelectorAll('dialog').forEach((d) => d.remove());
+    aggiornaPallino();
 
     if (nome === 'r' && id) {
       view.dataset.vista = 'ricetta';
@@ -1027,6 +1568,11 @@
       view.dataset.vista = 'modulo';
       document.title = 'Modifica ricetta';
       mostra(vistaModulo(id), 'nuova', true);
+      window.scrollTo(0, 0);
+    } else if (nome === 'spesa') {
+      view.dataset.vista = 'spesa';
+      if (id === 'ricette') mostra(vistaScegli(), 'spesa', true);
+      else mostra(vistaSpesa(), 'spesa');
       window.scrollTo(0, 0);
     } else if (nome === 'settings') {
       view.dataset.vista = 'impostazioni';

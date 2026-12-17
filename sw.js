@@ -1,11 +1,12 @@
 /* Service worker: tiene l'app disponibile anche senza connessione.
    Quando modifichi i file dell'app, cambia il numero di versione qui sotto. */
-const VERSIONE = 'ricettario-v2';
+const VERSIONE = 'ricettario-v3';
 const FILE = [
   './',
   './index.html',
   './style.css',
   './ingredienti.js',
+  './spesa.js',
   './importa.js',
   './app.js',
   './manifest.webmanifest',
@@ -16,7 +17,7 @@ const FILE = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSIONE).then((c) => c.addAll(FILE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSIONE).then((c) => c.addAll(FILE.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

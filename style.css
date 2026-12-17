@@ -451,6 +451,164 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
 .box ul { margin: 0 0 12px; padding-left: 20px; }
 .box li { margin-bottom: 6px; }
 
+/* ---------- lista della spesa ---------- */
+
+#tabs a { position: relative; }
+.pallino {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 6px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.spesa-btn { margin-top: 18px; }
+
+.modi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.modi button {
+  min-height: 44px;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+.modi button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+
+.ricette-spesa { padding: 6px 16px 16px; }
+.rs { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rs a { flex: 1; min-width: 0; color: var(--text); text-decoration: none; font-family: var(--serif); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.ricette-spesa > .btn { margin-top: 14px; }
+.rs .stepper { background: var(--bg); }
+.rs .stepper button { width: 44px; }
+.rs .stepper .n { min-width: 22px; }
+.puntini {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.voci { list-style: none; margin: 0; padding: 0; }
+.voce { border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
+.voce-info {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 0 8px;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+.vt { flex: 1; min-width: 0; }
+.vn { display: block; overflow-wrap: anywhere; }
+.vr { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.vq { flex: none; max-width: 50%; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.minis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mini {
+  min-height: 44px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.mini.on { background: var(--surface-2); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.voce.una { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.voce.una .voce-info { flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; }
+.voce.una .mini { flex: none; width: 78px; }
+.voce.ho .vn, .voce.ho .vq { color: var(--muted); text-decoration: line-through; font-weight: 400; }
+
+.voce.spesa { display: flex; align-items: center; padding: 0; }
+.prendi {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  font-size: 17px;
+}
+.spunta {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--muted);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+.preso .spunta, .scelta.on .spunta { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.preso .vn, .preso .vq { color: var(--muted); text-decoration: line-through; font-weight: 400; }
+
+.aggiungi { display: flex; gap: 10px; margin-top: 24px; }
+.aggiungi .btn { flex: none; width: 52px; padding: 0; font-size: 22px; color: var(--accent); }
+
+.persone-tutte { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.scelta { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 14px; }
+.scelta.on { border-color: var(--accent); }
+.scelta-btn { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 0; background: none; border: 0; text-align: left; }
+.scelta-testo { flex: 1; min-width: 0; }
+.scelta-testo .cmeta { display: block; }
+.scelta-pers { display: flex; align-items: center; justify-content: space-between; padding: 0 0 12px 40px; }
+.scelta-pers .stepper { background: var(--bg); }
+
+.foglio {
+  width: 100%;
+  max-width: 640px;
+  max-height: 88vh;
+  margin: auto auto 0;
+  padding: 22px var(--gutter) calc(18px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  overflow-y: auto;
+}
+.foglio:focus { outline: none; }
+.foglio::backdrop { background: rgba(0, 0, 0, 0.6); }
+.foglio .input { background: var(--bg); }
+.foglio-titolo { font-family: var(--serif); font-size: 24px; line-height: 1.2; margin: 0 0 10px; }
+.origine { list-style: none; margin: 0 0 18px; padding: 0; font-size: 14px; }
+.origine li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.origine .muted { text-align: right; }
+.foglio-azioni { display: flex; gap: 10px; margin-top: 10px; }
+.foglio-azioni .btn { flex: 1; padding: 0 10px; }
+.sempre { display: flex; flex-wrap: wrap; gap: 8px; }
+.sempre .chip { height: 44px; color: var(--text); }
+.box .btn + p { margin-top: 12px; }
+
 /* ---------- stampa ---------- */
 
 @media print {
@@ -467,7 +625,7 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
   @page { margin: 15mm; }
   html { color-scheme: light; }
   body { background: #fff; color: #111; font-size: 11pt; }
-  #tabs, #toast, .noprint, .formbar, .stepper button { display: none !important; }
+  #tabs, #toast, .noprint, .formbar, .stepper button, .modi, .minis, .puntini, .aggiungi, .ricette-spesa { display: none !important; }
   #view { max-width: none; padding: 0; }
   .print-only { display: inline; }
   .hero { aspect-ratio: auto; height: 55mm; margin-bottom: 8mm; }
