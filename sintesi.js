@@ -17,6 +17,8 @@
     'tamponare schiacciare passare ripassare livellare conservare raffreddare utilizzare usare portare iniziare cominciare spalmare stemperare sbriciolare ' +
     'spezzettare spezzare sminuzzare denocciolare privare impanare panare dorare tostare sbollentare assaggiare controllare verificare allungare ritagliare ' +
     'modellare accompagnare gustare terminare ultimare infilare appoggiare bucherellare irrorare glassare avvolgere sigillare tirare creare ' +
+    'scavare gratinare piegare ripiegare spennellare separare sgusciare grigliare sformare scongelare filtrare pesare alternare stufare schiumare ritirare abbrustolire ' +
+    'battere spremere stringere incidere capovolgere riporre porre rifinire finire arrostire ' +
     'mantecare sgranare sgocciolare strizzare ammollare ravvivare aspettare calcolare ricordare impiattare profumare aromatizzare scartare staccare ' +
     'soffriggere friggere aggiungere mettere rimettere prendere rompere sbattere cuocere togliere tenere fare dare stendere dividere sciogliere accendere spegnere ' +
     'chiudere raccogliere immergere ungere cospargere rimuovere comporre disporre sovrapporre ridurre scegliere attendere procedere riprendere cogliere estrarre ' +
@@ -27,6 +29,7 @@
   const IRR = {
     fare: ['fai', 'fate', 'facciamo', 'facendo'], dare: ['dai', 'date', 'diamo', 'dando'], tenere: ['tieni', 'tenete', 'teniamo', 'tenendo'],
     disporre: ['disponi', 'disponete', 'disponiamo', 'disponendo'], comporre: ['componi', 'componete', 'componiamo', 'componendo'],
+    porre: ['poni', 'ponete', 'poniamo', 'ponendo'], riporre: ['riponi', 'riponete', 'riponiamo', 'riponendo'],
     sovrapporre: ['sovrapponi', 'sovrapponete', 'sovrapponiamo', 'sovrapponendo'], ridurre: ['riduci', 'riducete', 'riduciamo', 'riducendo'],
     estrarre: ['estrai', 'estraete', 'estraiamo', 'estraendo'], riempire: ['riempi', 'riempite', 'riempiamo', 'riempiendo'],
     togliere: ['togli', 'togliete', 'togliamo', 'togliendo'], sciogliere: ['sciogli', 'sciogliete', 'sciogliamo', 'sciogliendo'],
@@ -85,10 +88,13 @@
       const inizio = pos === 0 || /[,;:]\s*$/.test(mezzo);
       const dopoE = /^(?:e|ed|poi|quindi|infine|intanto|subito|ora|dopodiché|o|oppure)$/.test(prec);
       let esito = null;
-      const t = alTu(w);
-      if (t && w !== 'date') {
+      let t = alTu(w);
+      // verbo non in elenco, ma a inizio frase e con la desinenza del "voi"
+      if (!t && (pos === 0 || inizio || (dopoE && convertito)) && w.length > 6 && /[^aeiou]ete$/.test(w) && !/^(?:parete|abete|segrete|discrete|concrete|complete)$/.test(w)) t = w.slice(0, -3) + 'i';
+      if (w === 'date' && !/^\s+(?:un|una|uno|la|il)\b/i.test(frase.slice(pos + p.length))) t = null;
+      if (t) {
         const participio = /(?:ate|ite|ute|ose)$/.test(prec2) && dopoE && !prec2Conv;
-        if (!ambigua(w)) esito = t;
+        if (!ambigua(w) || w === 'date' || w === 'fate') esito = t;
         else if (pos === 0 || dopoE || inizio) esito = participio ? null : t;
         else if (!/e$/.test(prec) && prec !== 'uova' && prec !== 'ben') esito = t;
       } else if (infinito && (pos === 0 || ((inizio || dopoE) && convertito))) esito = infAlTu(w);
@@ -173,6 +179,7 @@
   function frasi(testo) {
     return String(testo)
       .replace(/([a-zà-ÿ)])\.(?=[A-ZÀ-Ý])/g, '$1. ')
+      .replace(/\s+(?:e|ed|poi)\s+(?=(?:Aggiungete|Cuocete|Infornate|Servite|Mescolate|Versate|Coprite|Unite|Mettete)\b)/g, '. ')
       .replace(/([^.:;!?])\s+(?=(?:Aggiungete|Girate|Mescolate|Versate|Cuocete|Coprite|Infornate|Servite|Unite|Mettete|Ripulite|Abbassate)\b)/g, '$1. ')
       .split(/(?<=[.!?;])\s+|\s*\n+\s*/)
       .map((x) => x.replace(/[.!?;:\s]+$/, '').trim())
@@ -196,7 +203,7 @@
     if (!s) return '';
     const conv = inTu(s);
     const dato = DATO.test(conv);
-    if (!haAzione(conv) && !dato) return '';
+    if (conv === s && !haAzione(conv) && !dato) return '';
     if (FRASE_INUTILE.test(conv) && !dato) return '';
 
     // Si tengono le azioni con il loro complemento; le spiegazioni cadono fino all'azione successiva.
@@ -220,7 +227,7 @@
     let t = tenuti.join(', ')
       .replace(/\s+(?:in modo (?:che|da)|così da|altrimenti|perch[eé])\b.*$/i, (x) => (DATO.test(x) ? x : ''))
       .replace(/\s+([,.;:])/g, '$1')
-      .replace(/[,\s]+$/, '')
+      .replace(/(?:[,\s]+|\s(?:e|ed|o|con|poi))+$/, '')
       .trim();
     if (!t) return '';
     if (/^(?:Servi|Servil[aeio])\b/i.test(t)) t = t.split(',')[0];

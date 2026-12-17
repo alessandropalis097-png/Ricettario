@@ -1560,7 +1560,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.3')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.4')
     );
     return radice;
   }
