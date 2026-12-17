@@ -461,7 +461,7 @@
 
     const colPassi = h('section', null, h('h2', { class: 'sec' }, 'Preparazione'));
     if (r.passaggi.length) {
-      const passi = h('ol', { class: 'steps' });
+      const passi = h('ul', { class: 'steps' });
       const azioni = h('div', { class: 'noprint sintesi-azioni' });
       let originale = false;
       const mostraPassi = () => {
@@ -1279,7 +1279,7 @@
     const passaggi = h('textarea', {
       class: 'input',
       rows: '6',
-      placeholder: 'Un passaggio per riga.\nLa numerazione viene aggiunta in automatico.',
+      placeholder: 'Un punto per riga.',
     }, r.passaggi.join('\n'));
     const note = h('textarea', { class: 'input', rows: '3', placeholder: 'Consigli, varianti, a chi è piaciuta…' }, r.note);
     const fonte = h('input', { class: 'input', type: 'url', inputmode: 'url', placeholder: 'https://…', autocapitalize: 'off', value: r.fonte });
@@ -1635,7 +1635,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 4')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 4.1')
     );
     return radice;
   }

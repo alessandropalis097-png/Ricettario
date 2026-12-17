@@ -271,12 +271,11 @@
     }
 
     // Frasi vicine insieme, per avere pochi passaggi leggibili.
-    const lung = brevi.reduce((n, x) => n + x.t.length + 1, 0);
-    const meta = Math.max(90, Math.min(210, lung / 6));
+    const meta = 60; // elenco puntato: una frase per punto, si uniscono solo le brevissime
     const passaggi = [];
     let ult = null;
     for (const { t, gruppo } of brevi) {
-      if (ult && ult.testo.length + t.length + 1 <= meta + (gruppo === ult.gruppo ? 35 : 0) && ult.n < 3) {
+      if (ult && ult.testo.length + t.length + 1 <= meta && ult.n < 3) {
         ult.testo += ' ' + t; ult.n++; ult.gruppo = gruppo;
       } else {
         ult = { testo: t, n: 1, gruppo };
