@@ -458,7 +458,29 @@
     disegna();
 
     const colPassi = h('section', null, h('h2', { class: 'sec' }, 'Preparazione'));
-    if (r.passaggi.length) colPassi.append(h('ol', { class: 'steps' }, r.passaggi.map((p) => h('li', null, h('p', null, p)))));
+    if (r.passaggi.length) {
+      const passi = h('ol', { class: 'steps' });
+      const mostraPassi = () => passi.replaceChildren(...r.passaggi.map((p) => h('li', null, h('p', null, p))));
+      mostraPassi();
+      colPassi.append(passi);
+      // Ricette salvate con il testo lungo del sito: si sintetizzano con un tocco.
+      const sintesi = window.Sintesi.riassumi(r.passaggi);
+      if (sintesi.ridotto && sintesi.prima > 80 && sintesi.dopo < sintesi.prima * 0.85) {
+        const lunghi = r.passaggi;
+        const btn = h('button', {
+          class: 'btn block noprint', type: 'button',
+          onclick: async () => {
+            const lungo = r.passaggi === lunghi;
+            r.passaggi = lungo ? sintesi.passaggi : lunghi;
+            r.modificata = Date.now();
+            await dbSalva(r);
+            mostraPassi();
+            btn.textContent = lungo ? 'Rimetti il testo completo' : 'Sintetizza i passaggi';
+          },
+        }, 'Sintetizza i passaggi');
+        colPassi.append(btn);
+      }
+    }
     else colPassi.append(h('p', { class: 'muted' }, 'Nessun passaggio inserito.'));
 
     radice.append(h('div', { class: 'recipe-body' }, colIngr, colPassi));
@@ -1143,6 +1165,12 @@
         if (dati) x.foto = dati;
         else nuovi.push('Non sono riuscito a salvare la foto: usa il suo link originale oppure sceglila tu.');
       }
+      const sintesi = window.Sintesi.riassumi(x.passaggi);
+      if (sintesi.ridotto) {
+        x.passaggiCompleti = x.passaggi;
+        x.passaggi = sintesi.passaggi;
+        nuovi.push('Preparazione sintetizzata: se manca qualcosa, sotto trovi «Rimetti il testo completo».');
+      }
       x.avvisi = nuovi;
       ui.bozza = x;
       ui.link = '';
@@ -1249,6 +1277,28 @@
     passaggi.addEventListener('input', () => autoAltezza(passaggi));
     note.addEventListener('input', () => autoAltezza(note));
 
+    // Sintesi dei passaggi, con ritorno al testo completo
+    let completi = r.passaggiCompleti ? r.passaggiCompleti.join('\n') : null;
+    const btnSintesi = h('button', {
+      class: 'btn block', type: 'button',
+      onclick: () => {
+        if (completi !== null) {
+          passaggi.value = completi;
+          completi = null;
+        } else {
+          const prima = passaggi.value;
+          const esito = window.Sintesi.riassumi(righe(prima).map(senzaNumero));
+          if (!esito.ridotto) return toast(prima.trim() ? 'I passaggi sono già brevi' : 'Prima scrivi la preparazione');
+          completi = prima;
+          passaggi.value = esito.passaggi.join('\n');
+        }
+        etichettaSintesi();
+        autoAltezza(passaggi);
+      },
+    });
+    const etichettaSintesi = () => { btnSintesi.textContent = completi !== null ? 'Rimetti il testo completo' : 'Sintetizza i passaggi'; };
+    etichettaSintesi();
+
     const campo = (etichetta, el, suggerimento) =>
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, etichetta), el, suggerimento ? h('p', { class: 'hint' }, suggerimento) : null);
 
@@ -1267,7 +1317,10 @@
         h('p', { class: 'hint' }, 'Uno per riga, ad esempio «200 g farina» o «2 uova». Una riga che finisce con «:» (es. «Per la pasta:») crea un gruppo.'),
         h('details', { class: 'interpreta' }, h('summary', null, 'Controlla come ho letto gli ingredienti'), lettura)
       ),
-      campo('Preparazione', passaggi),
+      h('div', { class: 'field' },
+        h('label', null, h('span', { class: 'lbl' }, 'Preparazione'), passaggi),
+        h('div', { style: 'height:10px' }),
+        btnSintesi),
       campo('Note', note),
       campo('Link della ricetta originale', fonte),
       h(
@@ -1507,7 +1560,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.2')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.3')
     );
     return radice;
   }
