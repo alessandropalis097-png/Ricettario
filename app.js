@@ -984,11 +984,24 @@
   /* ---------- importazione da link ---------- */
 
   // Il browser non può leggere direttamente altri siti: la pagina passa da un servizio di appoggio.
-  const PROXY_PUBBLICI = [
+  // Prima la nostra funzione (extra/funzione-supabase.ts), poi un servizio pubblico di riserva.
+  const FUNZIONE = 'https://jfmehzzbujswblutswid.supabase.co/functions/v1/leggi-ricetta';
+  const PROXY = [
+    (u) => FUNZIONE + '?url=' + encodeURIComponent(u),
     (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
   ];
 
   const mioServizio = () => (LS.get('ricettario.proxy') || '').trim();
+
+  async function provaFunzione() {
+    try {
+      const t = await scaricaVia(() => FUNZIONE + '?prova=1', '', 'text', 12000);
+      if (t.trim() === 'ok') return 'Funziona: puoi importare le ricette da link.';
+    } catch { /* sotto */ }
+    return navigator.onLine === false
+      ? 'Sei offline: riprova con la connessione.'
+      : 'Il servizio non risponde. Se l’app non si usa da tempo, il progetto Supabase potrebbe essere in pausa: va riattivato dal sito di Supabase.';
+  }
 
   // Controlla che il servizio Cloudflare sia pubblicato con il codice giusto.
   async function provaServizio(indirizzo) {
@@ -1009,7 +1022,7 @@
     const lista = [];
     const mio = mioServizio();
     if (/^https:\/\//i.test(mio)) lista.push((u) => mio + (mio.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(u));
-    return lista.concat(PROXY_PUBBLICI);
+    return lista.concat(PROXY);
   }
 
   async function scaricaVia(creaUrl, url, tipo, ms) {
@@ -1045,9 +1058,7 @@
       motivo: 'rete',
       dettaglio: navigator.onLine === false
         ? 'Sei offline: per importare una ricetta serve la connessione.'
-        : mioServizio()
-          ? 'Non riesco a scaricare la pagina. Il sito potrebbe bloccare gli accessi automatici: prova con un’altra fonte. Se succede con tutti i siti, usa «Prova il servizio» nelle Impostazioni.'
-          : 'Non riesco a scaricare la pagina: il servizio pubblico gratuito non risponde. Per importare in modo affidabile serve il tuo servizio personale, da inserire nelle Impostazioni.',
+        : 'Non riesco a leggere questa pagina: il sito potrebbe bloccare la lettura automatica. Prova con un’altra fonte per la stessa ricetta. Se succede con tutti i siti, usa «Prova il servizio» nelle Impostazioni.',
     };
   }
 
@@ -1444,25 +1455,25 @@
 
       h('h2', { class: 'sec' }, 'Importazione da link'),
       h('div', { class: 'box' },
-        h('p', null, 'Per leggere le ricette l’app scarica la pagina tramite servizi gratuiti di terze parti: a loro arriva solo l’indirizzo del link che importi.'),
-        h('label', { class: 'field', for: 'proxy-mio' },
-          h('span', { class: 'lbl' }, 'Il tuo servizio personale (facoltativo)'),
-          campoServizio,
-          h('p', { class: 'hint' }, 'Gratuito su Cloudflare, molto più affidabile del servizio pubblico.')),
+        h('p', null, 'Per leggere una ricetta l’app invia solo l’indirizzo del link al servizio del Ricettario e, se non basta, a un servizio pubblico gratuito.'),
         h('button', {
           class: 'btn block', type: 'button',
           onclick: async (e) => {
             if (!salvaServizio()) return;
             const v = mioServizio();
-            if (!v) { esitoServizio.textContent = 'Prima inserisci l’indirizzo del tuo servizio.'; return; }
             const b = e.currentTarget;
             b.disabled = true;
             esitoServizio.textContent = 'Controllo…';
-            esitoServizio.textContent = await provaServizio(v);
+            esitoServizio.textContent = v ? await provaServizio(v) : await provaFunzione();
             b.disabled = false;
           },
         }, 'Prova il servizio'),
-        esitoServizio
+        esitoServizio,
+        h('details', { class: 'interpreta' }, h('summary', null, 'Opzione avanzata'),
+        h('label', { class: 'field', for: 'proxy-mio' },
+          h('span', { class: 'lbl' }, 'Indirizzo di un altro servizio'),
+          campoServizio,
+          h('p', { class: 'hint' }, 'Non serve per usare l’app. Se lo compili, viene provato per primo.')))
       ),
 
       h('h2', { class: 'sec' }, 'Sempre in casa'),
@@ -1496,7 +1507,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 3.1')
     );
     return radice;
   }
