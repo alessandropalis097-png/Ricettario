@@ -47,6 +47,10 @@
   unita('rotolo', 'rotoli');
   unita('filo', 'fili');
   unita('gambo', 'gambi');
+  unita('pezzo', 'pezzi');
+  unita('pezzetto', 'pezzetti');
+  unita('stecca', 'stecche');
+  unita('ciuffetto', 'ciuffetti');
   unita('cespo', 'cespi');
   unita('vaschetta', 'vaschette');
   unita('tazzina', 'tazzine');
@@ -151,9 +155,14 @@
     let qty = null;
     let qtyMax = null;
     let unit = null;
-    let rest = s;
     const note = [];
     let m;
+    // Commenti dei blog: "[oppure …]", "+ 3 cucchiai", "da ridurre in bocconcini"
+    s = s.replace(/\[([^\]]*)\]/g, (_, t) => { if (t.trim()) note.push(t.trim()); return ' '; });
+    s = s.replace(/\s\+\s+(\S.*)$/, (_, t) => { note.push('più ' + t.trim()); return ''; });
+    s = s.replace(/\s+(da\s+(?!montare\b)[a-zà-ÿ]+(?:are|ere|ire|urre)\b[^,(]*)/i, (_, t) => { note.push(t.trim()); return ' '; });
+    s = s.replace(/\s+/g, ' ').trim() || raw;
+    let rest = s;
 
     if ((m = rest.match(/^un\s+po['’]?\s+(?:di|d['’])\s*/i))) {
       qb = true;

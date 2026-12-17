@@ -180,6 +180,17 @@
       ['Dolci', /dolc|dessert|torta|biscott|pasticcer/],
     ];
     for (const [nome, re] of regole) if (re.test(grezzo)) return nome;
+    // La pagina non lo dice: si prova dal titolo.
+    const t = testoDa(r.name).toLowerCase();
+    const dalTitolo = [
+      ['Altro', /torta salata|torte salate|pizza|focaccia|\bpane\b|salsa|marmellata/],
+      ['Antipasti', /bruschett|crostini|antipast|tartine/],
+      ['Primi', /spaghett|\bpasta\b|risott|lasagn|gnocch|zupp|minestr|vellutata|\bpenne\b|rigaton|tagliatell|ravioli|tortellin|orecchiett|linguin|fusilli|pasticcio/],
+      ['Dolci', /\btort[ae]\b|biscott|tiramis|crostat|muffin|ciambell|plumcake|cheesecake|pancake|budino|brownie/],
+      ['Secondi', /pollo|manzo|maiale|vitello|tacchino|polpett|salmone|merluzzo|orata|branzino|tonno|baccal|frittat|arrosto|bistecc|scaloppin|spezzatino|hamburger|cotolett|involtini|salsicc/],
+      ['Contorni', /insalat|contorn|patate|verdure|zucchin|melanzan|finocch|carciof|fagiolin|spinaci/],
+    ];
+    for (const [nome, re] of dalTitolo) if (re.test(t)) return nome;
     return 'Altro';
   }
 
@@ -200,6 +211,28 @@
     } catch {
       return null;
     }
+  }
+
+  // "Pollo al curry: ricetta originale e segreti" -> "Pollo al curry"
+  function titoloCorto(t) {
+    const m = t.match(/^(.{4,}?)\s*(?::|\||\s[-–—])\s+(.+)$/);
+    return m && /ricett|segret|passo|come si|come far|trucch|consigl|video/i.test(m[2]) ? m[1].trim() : t;
+  }
+
+  // GialloZafferano mette nel testo i numeri delle foto (1, 2, 3…): si tolgono solo se sono in sequenza.
+  function senzaNumeriFoto(passi) {
+    const DOPO = /^\s*(?:minut|second|or[ae]\b|gradi|°|g\b|gr\b|kg\b|ml\b|l\b|cl\b|cm\b|mm\b|%|cucchia|persone|porzion|volt|part[ie]\b|pezz|fett|stamp|teglie|strat|giorn|uov|[-–\/x,]\s*\d)/i;
+    const PRIMA = /(?:^|[\s(])(?:in|per|circa|di|a|ai|da|con|le|i|gli|altri|altre|almeno|ogni|o|dopo|nei|nelle|primi|prime|ultimi|ultime|su|[x\/+-])\s*$/i;
+    let atteso = 1;
+    const nuovi = passi.map((p) =>
+      p.replace(/(^|[^\d.,])(\d{1,2})(?![\d°%]|[.,]\d)/g, (tutto, prima, n, pos) => {
+        const inizio = p.slice(0, pos) + prima;
+        if (+n !== atteso || !/\s$/.test(inizio) || PRIMA.test(inizio) || DOPO.test(p.slice(pos + tutto.length))) return tutto;
+        atteso++;
+        return prima;
+      }).replace(/\s+/g, ' ').replace(/\s+([.,;:)])/g, '$1').replace(/\(\s*\)/g, '').trim()
+    );
+    return atteso > 3 ? nuovi : passi;
   }
 
   /* ---------- API ---------- */
@@ -225,7 +258,8 @@
 
     const titolo = testoDa(nodo.name) || metaContent(html, 'og:title');
     const ingredienti = elencoIngredienti(nodo.recipeIngredient || nodo.ingredients);
-    const steps = passaggi(nodo.recipeInstructions);
+    let steps = passaggi(nodo.recipeInstructions);
+    if (/\/\/ricette\.giallozafferano\.it\//i.test(String(urlPagina))) steps = senzaNumeriFoto(steps);
 
     if (!ingredienti.length && !steps.length) {
       return { ok: false, motivo: 'incompleta', dettaglio: 'La ricetta è presente ma senza ingredienti né passaggi.' };
@@ -244,7 +278,7 @@
     return {
       ok: true,
       ricetta: {
-        titolo: titolo || 'Ricetta senza titolo',
+        titolo: titoloCorto(titolo) || 'Ricetta senza titolo',
         categoria: categoria(nodo),
         tempo: tempo && tempo <= 5999 ? tempo : null,
         porzioni: persone(nodo.recipeYield),
@@ -257,5 +291,5 @@
     };
   }
 
-  return { estrai, minuti, persone, pulisciTesto };
+  return { estrai, minuti, persone, pulisciTesto, senzaNumeriFoto };
 });

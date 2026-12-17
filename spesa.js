@@ -143,7 +143,7 @@
       Latte di soia {liq}
       Latte di avena | latte avena {liq}
       Latte di mandorla {liq}
-      Burro | burro non salato {cuc=12}
+      Burro | burro non salato {disp cuc=12}
       Panna fresca | panna | panna liquida | panna fresca liquida | panna liquida fresca | panna per dolci | panna da montare {liq}
       Panna da cucina | panna per cucinare {liq}
       Yogurt | yogurt bianco | yogurt naturale | yogurt bianco naturale {cuc=15}
@@ -310,6 +310,10 @@
       Alloro | foglie di alloro {disp}
       Zafferano {disp}
       Chiodi di garofano {disp}
+      Semi di cardamomo | cardamomo {disp}
+      Anice stellato {disp}
+      Garam masala {disp}
+      Semi di finocchio {disp}
       Semi di sesamo | sesamo {disp}
       Semi di papavero {disp}
       Aglio in polvere {disp}`,
@@ -372,7 +376,7 @@
     ('medio media medi medie grande grandi piccolo piccola piccole piccoli fresco fresca freschi fresche freschissimo freschissime maturo maturi matura mature ' +
       'tritato tritata tritati tritate grattugiato grattugiata grattugiati macinato macinata sminuzzato affettato affettata tagliato tagliata tagliati tagliate ' +
       'pulito pulita puliti pulite lavato lavata lavate sbucciato sbucciata sbucciate sbucciati fuso morbido freddo fredda freddi caldo calda tiepido tiepida ' +
-      'biologico biologica biologici biologiche setacciato setacciata sgocciolato sgocciolata sgocciolati scolato ammollati dissalati buono buona qualita ' +
+      'biologico biologica biologici biologiche setacciato setacciata sgocciolato sgocciolata sgocciolati scolato ammollati dissalati buono buona ottimo ottima qualita ' +
       'abbondante abbondanti intero intera interi intere extra liquido denocciolate sgusciate sgusciati tostate tostati').split(' ').map(radice)
   );
   const CARNI = /\b(carn|manz|suin|maial|vitell|poll|tacchin)/;
@@ -469,7 +473,7 @@
   const BASE = { kg: ['g', 1000], l: ['ml', 1000], cl: ['ml', 10], dl: ['ml', 100], cucchiaino: ['cucchiaio', 1 / 3] };
   const ML = { cucchiaio: 15, bicchiere: 200, tazza: 240 };
   // Queste dosi si prendono da una confezione che di solito c'è già.
-  const PICCOLE = new Set(['cucchiaio', 'pizzico', 'goccia', 'manciata', 'noce', 'rametto', 'foglia', 'bustina', 'cubetto', 'filo']);
+  const PICCOLE = new Set(['cucchiaio', 'pizzico', 'goccia', 'manciata', 'noce', 'rametto', 'foglia', 'bustina', 'cubetto', 'filo', 'stecca']);
   const SOGLIA_DISPENSA = 60; // g o ml
   // Unità che si comprano solo intere.
   const NON_INTERE = new Set(['g', 'ml', 'cucchiaio', 'bicchiere', 'tazza']);
