@@ -655,6 +655,8 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
 .scelte-pasto button .muted { flex: none; }
 .foglio .input[type="search"] { margin: 8px 0 4px; }
 .impost-sett .persone-tutte { margin-bottom: 16px; }
+.impost-sett .lbl { margin: 4px 0 8px; }
+.impost-sett .hint { margin: -6px 0 16px; }
 .pasti-scelta { display: flex; gap: 8px; }
 .pasti-scelta .chip { height: 40px; }
 .impost-sett .check { margin: 4px 0 16px; }

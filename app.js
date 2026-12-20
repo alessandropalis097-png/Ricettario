@@ -607,7 +607,11 @@
     const testi = (o) => Object.fromEntries(Object.entries(oggetto(o)).map(([k, v]) => [k, String(v).slice(0, 120)]));
     const st = oggetto(g.settimana);
     const settimana = {
-      persone: limita(st.persone),
+      // persone a tavola per pasto; le versioni precedenti avevano un solo numero
+      persone: {
+        pranzo: limita(oggetto(st.persone).pranzo ?? st.persone),
+        cena: limita(oggetto(st.persone).cena ?? st.persone),
+      },
       pranzo: st.pranzo !== false,
       cena: st.cena !== false,
       auto: st.auto !== false,
@@ -1039,6 +1043,7 @@
   const ricettaDi = (id) => ricette.find((r) => r.id === id);
   const sommaPasti = (e) => e.pasti.reduce((n, q) => n + q.persone, 0);
   const avanzano = (e) => e.persone - sommaPasti(e);
+  const tavolaDi = (slot) => pref.settimana.persone[slot.split('|')[1]];
   const pastiAttivi = () => PASTI.filter((p) => pref.settimana[p]);
   const slotSettimana = () => {
     const l = [];
@@ -1094,23 +1099,23 @@
 
   // Versione automatica: le ricette scelte per la spesa vanno nei pasti liberi; gli avanzi, se ci sono, un giorno dopo.
   function distribuisci() {
-    const tavola = pref.settimana.persone;
     const usati = mappaPiano();
     const da = oggi() > spesa.inizio ? oggi() : spesa.inizio;
     const liberi = slotSettimana().filter((x) => x.split('|')[0] >= da && !usati.has(x) && !spesa.fuori.includes(x));
     let messe = 0;
     for (const e of spesa.ricette) {
       if (e.pasti.length || !ricettaDi(e.id) || !liberi.length) continue;
-      const quanti = Math.max(1, Math.floor(e.persone / tavola + 0.25));
       const primo = liberi.shift();
-      e.pasti.push({ slot: primo, persone: Math.min(e.persone, tavola) });
-      for (let i = 1; i < quanti && liberi.length; i++) {
+      e.pasti.push({ slot: primo, persone: Math.min(e.persone, tavolaDi(primo)) });
+      // Avanzi: un altro pasto se le porzioni rimaste bastano per quasi tutti quelli a tavola.
+      while (liberi.length) {
         const resto = e.persone - sommaPasti(e);
-        if (resto < 1) break;
         const giorno = e.pasti[e.pasti.length - 1].slot.split('|')[0];
         let j = liberi.findIndex((x) => x.split('|')[0] > giorno);
         if (j < 0) j = 0;
-        e.pasti.push({ slot: liberi.splice(j, 1)[0], persone: Math.min(tavola, resto) });
+        if (resto < 1 || resto < tavolaDi(liberi[j]) * 0.75) break;
+        const slot = liberi.splice(j, 1)[0];
+        e.pasti.push({ slot, persone: Math.min(tavolaDi(slot), resto) });
       }
       ordinaPasti(e.pasti);
       messe++;
@@ -1199,7 +1204,7 @@
     function foglioPasto(slot) {
       const a = mappaPiano().get(slot);
       if (a) return foglioPieno(slot, a);
-      const tavola = pref.settimana.persone;
+      const tavola = tavolaDi(slot);
       const fuori = spesa.fuori.includes(slot);
       apri(nomeSlot(slot, true), fuori ? 'Segnato come fuori casa' : 'Che cosa mangiate?', (chiudi) => {
         const blocchi = [];
@@ -1313,9 +1318,11 @@
       return [
         h('h2', { class: 'sec' }, 'Impostazioni della settimana'),
         h('div', { class: 'box impost-sett' },
-          h('div', { class: 'persone-tutte' }, h('span', null, 'Di solito a tavola'),
-            contatore(st.persone, (n) => { st.persone = n; salvaPref(); }, 'Persone a tavola di solito')),
           h('div', { class: 'persone-tutte' }, h('span', null, 'Pasti da coprire'), h('div', { class: 'pasti-scelta' }, pasto('pranzo'), pasto('cena'))),
+          h('p', { class: 'lbl' }, 'Di solito a tavola'),
+          pastiAttivi().map((p) => h('div', { class: 'persone-tutte' }, h('span', null, `A ${p}`),
+            contatore(st.persone[p], (n) => { st.persone[p] = n; salvaPref(); }, `Persone a ${p} di solito`))),
+          h('p', { class: 'hint muted small' }, 'Vale per i pasti che aggiungi da ora; per un singolo pasto, toccalo e cambia le persone.'),
           h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'La settimana parte da'), data),
           h('label', { class: 'check', for: 'auto-settimana' }, auto, h('span', null, 'Metti da sola nel calendario le ricette scelte per la spesa')),
           h('button', { class: 'btn danger block', type: 'button', onclick: () => { if (nuovaSettimana()) { disegna(); window.scrollTo(0, 0); } } }, 'Inizia una nuova settimana')),
@@ -2014,7 +2021,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 5')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 5.1')
     );
     return radice;
   }
