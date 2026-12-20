@@ -610,6 +610,58 @@ details.interpreta summary { color: var(--muted); cursor: pointer; padding: 6px 
 .sempre .chip { height: 44px; color: var(--text); }
 .box .btn + p { margin-top: 12px; }
 
+/* ---------- settimana ---------- */
+
+.copertura { height: 6px; margin: -6px 0 18px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.copertura span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.25s; }
+.giorno { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 6px; margin-bottom: 12px; }
+.giorno.oggi { border-color: var(--accent); }
+.giorno.passato { opacity: 0.6; }
+.giorno-t { display: flex; align-items: center; gap: 8px; margin: 0 0 4px 2px; font-size: 15px; font-weight: 600; }
+.oggi-tag { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; }
+.riga-pasto { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 0; }
+.riga-pasto + .riga-pasto { border-top: 1px solid var(--line); }
+.pasto-l { padding-left: 2px; color: var(--muted); font-size: 13px; }
+.casella {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--text);
+  text-align: left;
+}
+.casella.piena { background: var(--surface-2); }
+.casella.vuota { border: 1px dashed var(--line); }
+.casella.vuota .cas-m { color: var(--accent); font-size: 15px; }
+.casella.fuori .cas-m { font-style: italic; }
+.casella.attenzione .cas-m { color: var(--danger); }
+.casella.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mini-foto { flex: none; width: 40px; height: 40px; display: grid; place-items: center; overflow: hidden; border-radius: 9px; background: var(--bg); font-size: 20px; }
+.mini-foto img { width: 100%; height: 100%; object-fit: cover; }
+.casella { min-width: 0; }
+.cas-t { min-width: 0; display: flex; flex-direction: column; }
+.cas-n { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.cas-m { color: var(--muted); font-size: 13px; }
+.avviso.sposta { position: sticky; top: 8px; z-index: 5; border-color: var(--accent); }
+.foglio h3 { margin: 18px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.foglio-sub { margin: -4px 0 12px; }
+.scelte-pasto { list-style: none; margin: 0 0 8px; padding: 0; max-height: 38vh; overflow-y: auto; }
+.scelte-pasto button { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); text-align: left; }
+.scelte-pasto button .muted { flex: none; }
+.foglio .input[type="search"] { margin: 8px 0 4px; }
+.impost-sett .persone-tutte { margin-bottom: 16px; }
+.pasti-scelta { display: flex; gap: 8px; }
+.pasti-scelta .chip { height: 40px; }
+.impost-sett .check { margin: 4px 0 16px; }
+.rs-t { flex: 1; min-width: 0; }
+.rs-t a { display: block; }
+.rs .rs-q { font-family: inherit; font-weight: 400; font-size: 13px; color: var(--muted); }
+
 /* ---------- stampa ---------- */
 
 @media print {

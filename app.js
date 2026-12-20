@@ -545,6 +545,27 @@
      "per" è la quantità a cui si riferisce la scelta: se cambia, la voce torna da controllare. */
 
   const K_SPESA = 'ricettario.spesa';
+  const limita = (n) => Math.min(99, Math.max(1, Math.round(Number(n)) || 4));
+
+  /* ---------- date e pasti della settimana ---------- */
+  const PASTI = ['pranzo', 'cena'];
+  const NOME_PASTO = { pranzo: 'Pranzo', cena: 'Cena' };
+  const SLOT_OK = /^\d{4}-\d\d-\d\d\|(?:pranzo|cena)$/;
+  const GIORNI = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+  const GIORNI_LUNGHI = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+  const due = (n) => String(n).padStart(2, '0');
+  const isoDi = (d) => `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`;
+  const daIso = (t) => { const [a, m, g] = t.split('-').map(Number); return new Date(a, m - 1, g); };
+  const oggi = () => isoDi(new Date());
+  const piuGiorni = (t, n) => { const d = daIso(t); d.setDate(d.getDate() + n); return isoDi(d); };
+  const giorniTra = (a, b) => Math.round((daIso(b) - daIso(a)) / 86400000);
+  const ordineSlot = (x) => x.split('|')[0] + (x.endsWith('pranzo') ? '1' : '2');
+  const ordinaPasti = (l) => l.sort((a, b) => (ordineSlot(a.slot) < ordineSlot(b.slot) ? -1 : 1));
+  function nomeSlot(x, lungo) {
+    const [g, p] = x.split('|');
+    const d = daIso(g);
+    return lungo ? `${GIORNI_LUNGHI[d.getDay()]} ${d.getDate()}, ${p}` : `${GIORNI[d.getDay()]} ${d.getDate()} ${p}`;
+  }
   const K_PREF = 'ricettario.preferenze';
   const oggetto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
@@ -565,17 +586,34 @@
     return {
       ricette: (Array.isArray(g.ricette) ? g.ricette : [])
         .filter((x) => x && x.id)
-        .map((x) => ({ id: String(x.id), persone: Math.min(99, Math.max(1, Math.round(Number(x.persone)) || 4)) })),
+        .map((x) => ({
+          k: x.k ? String(x.k).slice(0, 60) : uid(),
+          id: String(x.id),
+          persone: limita(x.persone),
+          pasti: ordinaPasti((Array.isArray(x.pasti) ? x.pasti : [])
+            .filter((q) => q && SLOT_OK.test(q.slot))
+            .map((q) => ({ slot: q.slot, persone: limita(q.persone) }))),
+        })),
       extra: (Array.isArray(g.extra) ? g.extra : []).map((x) => String(x).trim().slice(0, 200)).filter(Boolean),
       voci,
       modo: g.modo === 'spesa' ? 'spesa' : 'casa',
-      persone: Math.min(99, Math.max(1, Math.round(Number(g.persone)) || 4)),
+      persone: limita(g.persone),
+      inizio: /^\d{4}-\d\d-\d\d$/.test(g.inizio || '') ? g.inizio : oggi(),
+      fuori: [...new Set((Array.isArray(g.fuori) ? g.fuori : []).filter((x) => SLOT_OK.test(x)))],
     };
   }
   function pulisciPref(g) {
     g = oggetto(g);
     const testi = (o) => Object.fromEntries(Object.entries(oggetto(o)).map(([k, v]) => [k, String(v).slice(0, 120)]));
-    return { sempre: testi(g.sempre), reparti: testi(g.reparti) };
+    const st = oggetto(g.settimana);
+    const settimana = {
+      persone: limita(st.persone),
+      pranzo: st.pranzo !== false,
+      cena: st.cena !== false,
+      auto: st.auto !== false,
+    };
+    if (!settimana.pranzo && !settimana.cena) settimana.cena = true;
+    return { sempre: testi(g.sempre), reparti: testi(g.reparti), settimana };
   }
   function leggiJson(k) {
     try { return JSON.parse(LS.get(k) || 'null'); } catch { return null; }
@@ -594,7 +632,7 @@
   function mettiInSpesa(id, persone) {
     const c = nellaSpesa(id);
     if (c) c.persone = persone;
-    else spesa.ricette.push({ id, persone });
+    else spesa.ricette.push({ k: uid(), id, persone, pasti: [] });
     salvaSpesa();
   }
   function togliDaSpesa(id) {
@@ -942,9 +980,11 @@
       if (inCasa) {
         parti.push(h('section', { class: 'box ricette-spesa' },
           scelte.map(([s, r]) => h('div', { class: 'rs' },
-            h('a', { href: '#/r/' + encodeURIComponent(r.id) }, r.titolo),
-            contatore(s.persone, (n) => { mettiInSpesa(r.id, n); disegna(); }, `Persone per ${r.titolo}`),
-            h('button', { type: 'button', class: 'puntini', 'aria-label': `Togli ${r.titolo} dalla spesa`, onclick: () => { togliDaSpesa(r.id); disegna(); } }, '×'))),
+            h('div', { class: 'rs-t' },
+              h('a', { href: '#/r/' + encodeURIComponent(r.id) }, r.titolo),
+              s.pasti.length ? h('a', { class: 'rs-q', href: '#/settimana' }, s.pasti.map((q) => nomeSlot(q.slot)).join(', ')) : ''),
+            contatore(s.persone, (n) => { s.persone = n; salvaSpesa(); disegna(); }, `Persone per ${r.titolo}`),
+            h('button', { type: 'button', class: 'puntini', 'aria-label': `Togli ${r.titolo} dalla spesa`, onclick: () => { spesa.ricette = spesa.ricette.filter((x) => x !== s); salvaSpesa(); disegna(); } }, '×'))),
           h('a', { class: 'btn block', href: '#/spesa/ricette' }, scelte.length ? 'Cambia ricette' : 'Scegli le ricette')));
         // Le voci di dispensa restano insieme anche dopo la scelta, così non saltano sotto le dita.
         const dispensa = voci.filter((v) => v.dispensa || v.sempre);
@@ -985,6 +1025,345 @@
               window.scrollTo(0, 0);
             },
           }, 'Svuota lista')));
+      contenuto.replaceChildren(...parti);
+    }
+    disegna();
+    return radice;
+  }
+
+  /* ---------- settimana: calendario dei pasti ----------
+     Ogni ricetta scelta (spesa.ricette) si cucina una volta per "persone" porzioni e può coprire più pasti:
+     pasti = [{ slot: 'AAAA-MM-GG|cena', persone }]. Il primo pasto è quando si cucina, gli altri sono avanzi.
+     La lista della spesa usa sempre "persone": calendario e spesa sono gli stessi dati. */
+
+  const ricettaDi = (id) => ricette.find((r) => r.id === id);
+  const sommaPasti = (e) => e.pasti.reduce((n, q) => n + q.persone, 0);
+  const avanzano = (e) => e.persone - sommaPasti(e);
+  const pastiAttivi = () => PASTI.filter((p) => pref.settimana[p]);
+  const slotSettimana = () => {
+    const l = [];
+    for (let i = 0; i < 7; i++) for (const p of pastiAttivi()) l.push(piuGiorni(spesa.inizio, i) + '|' + p);
+    return l;
+  };
+
+  function mappaPiano() {
+    const m = new Map();
+    for (const e of spesa.ricette) {
+      const r = ricettaDi(e.id);
+      if (!r) continue;
+      e.pasti.forEach((q, i) => { if (!m.has(q.slot)) m.set(q.slot, { e, q, i, r }); });
+    }
+    return m;
+  }
+
+  function liberaSlot(slot) {
+    spesa.fuori = spesa.fuori.filter((x) => x !== slot);
+    for (const e of spesa.ricette) e.pasti = e.pasti.filter((q) => q.slot !== slot);
+  }
+  function aggiungiPasto(e, slot, persone, cucinaDiPiu) {
+    liberaSlot(slot);
+    e.pasti.push({ slot, persone });
+    ordinaPasti(e.pasti);
+    if (cucinaDiPiu) e.persone += persone;
+    e.persone = limita(Math.max(e.persone, sommaPasti(e)));
+  }
+  function togliPasto(e, slot) {
+    const q = e.pasti.find((x) => x.slot === slot);
+    if (!q) return false;
+    e.pasti = e.pasti.filter((x) => x !== q);
+    if (!e.pasti.length) {
+      spesa.ricette = spesa.ricette.filter((x) => x !== e);
+      return true; // tolta anche dalla spesa
+    }
+    e.persone = limita(Math.max(sommaPasti(e), e.persone - q.persone));
+    return false;
+  }
+  function spostaPasto(da, a) {
+    if (da === a) return;
+    const m = mappaPiano();
+    const A = m.get(da);
+    const B = m.get(a);
+    const fuoriA = spesa.fuori.includes(a);
+    if (A) A.q.slot = a;
+    if (B) B.q.slot = da;
+    spesa.fuori = spesa.fuori.filter((x) => x !== a);
+    if (fuoriA) spesa.fuori.push(da);
+    if (A) ordinaPasti(A.e.pasti);
+    if (B) ordinaPasti(B.e.pasti);
+  }
+
+  // Versione automatica: le ricette scelte per la spesa vanno nei pasti liberi; gli avanzi, se ci sono, un giorno dopo.
+  function distribuisci() {
+    const tavola = pref.settimana.persone;
+    const usati = mappaPiano();
+    const da = oggi() > spesa.inizio ? oggi() : spesa.inizio;
+    const liberi = slotSettimana().filter((x) => x.split('|')[0] >= da && !usati.has(x) && !spesa.fuori.includes(x));
+    let messe = 0;
+    for (const e of spesa.ricette) {
+      if (e.pasti.length || !ricettaDi(e.id) || !liberi.length) continue;
+      const quanti = Math.max(1, Math.floor(e.persone / tavola + 0.25));
+      const primo = liberi.shift();
+      e.pasti.push({ slot: primo, persone: Math.min(e.persone, tavola) });
+      for (let i = 1; i < quanti && liberi.length; i++) {
+        const resto = e.persone - sommaPasti(e);
+        if (resto < 1) break;
+        const giorno = e.pasti[e.pasti.length - 1].slot.split('|')[0];
+        let j = liberi.findIndex((x) => x.split('|')[0] > giorno);
+        if (j < 0) j = 0;
+        e.pasti.push({ slot: liberi.splice(j, 1)[0], persone: Math.min(tavola, resto) });
+      }
+      ordinaPasti(e.pasti);
+      messe++;
+    }
+    return messe;
+  }
+
+  function nuovaSettimana() {
+    if (!confirm('Iniziare una nuova settimana? Calendario e lista della spesa ripartono da zero. Le ricette restano nel ricettario.')) return false;
+    spesa = pulisciSpesa({ persone: spesa.persone });
+    salvaSpesa();
+    return true;
+  }
+
+  function vistaSettimana() {
+    document.title = 'Settimana';
+    const radice = h('div');
+    const sotto = h('p', { class: 'sub', role: 'status' });
+    const contenuto = h('div');
+    radice.append(h('header', { class: 'pagehead' }, h('h1', { class: 'page-title' }, 'Settimana'), sotto), contenuto);
+    let spostando = null;
+
+    if (pref.settimana.auto && spesa.ricette.some((e) => !e.pasti.length && ricettaDi(e.id))) {
+      const n = distribuisci();
+      if (n) {
+        salvaSpesa();
+        setTimeout(() => toast(n === 1 ? 'Ho messo 1 ricetta nel calendario' : `Ho messo ${n} ricette nel calendario`), 300);
+      }
+    }
+
+    function miniFoto(r) {
+      return h('span', { class: 'mini-foto', 'aria-hidden': 'true' }, r.foto ? h('img', { src: r.foto, alt: '', loading: 'lazy' }) : emojiDi(r.categoria));
+    }
+
+    function casella(slot, mappa) {
+      const a = mappa.get(slot);
+      const fuori = spesa.fuori.includes(slot);
+      let classe = 'casella';
+      let corpo;
+      let testo;
+      if (a) {
+        const scarse = sommaPasti(a.e) > a.e.persone;
+        classe += ' piena' + (scarse ? ' attenzione' : '');
+        testo = a.r.titolo;
+        corpo = [miniFoto(a.r), h('span', { class: 'cas-t' },
+          h('span', { class: 'cas-n' }, a.r.titolo),
+          h('span', { class: 'cas-m' }, scarse ? 'Porzioni da rivedere' : (a.i > 0 ? 'Avanzi · ' : '') + `per ${a.q.persone}`))];
+      } else if (fuori) {
+        classe += ' fuori';
+        testo = 'fuori casa';
+        corpo = h('span', { class: 'cas-m' }, 'Fuori casa');
+      } else {
+        classe += ' vuota';
+        testo = 'da scegliere';
+        corpo = h('span', { class: 'cas-m' }, '+ Scegli');
+      }
+      if (spostando === slot) classe += ' sel';
+      const pasto = slot.split('|')[1];
+      return h('div', { class: 'riga-pasto' },
+        h('span', { class: 'pasto-l' }, NOME_PASTO[pasto]),
+        h('button', {
+          type: 'button', class: classe, 'aria-label': `${nomeSlot(slot, true)}: ${testo}`,
+          onclick: () => {
+            if (spostando) {
+              spostaPasto(spostando, slot);
+              spostando = null;
+              salvaSpesa();
+              disegna();
+            } else foglioPasto(slot);
+          },
+        }, corpo));
+    }
+
+    function apri(titolo, sottotitolo, costruisci) {
+      const d = h('dialog', { class: 'foglio', tabindex: '-1', 'aria-label': titolo });
+      const chiudi = () => { d.close(); d.remove(); };
+      d.append(h('h2', { class: 'foglio-titolo' }, titolo), sottotitolo ? h('p', { class: 'muted small foglio-sub' }, sottotitolo) : '', ...costruisci(chiudi));
+      d.addEventListener('click', (e) => { if (e.target === d) chiudi(); });
+      d.addEventListener('close', () => d.remove());
+      document.body.append(d);
+      d.showModal();
+      d.focus();
+    }
+    const fatto = (chiudi, messaggio) => { salvaSpesa(); chiudi(); disegna(); if (messaggio) toast(messaggio); };
+
+    function foglioPasto(slot) {
+      const a = mappaPiano().get(slot);
+      if (a) return foglioPieno(slot, a);
+      const tavola = pref.settimana.persone;
+      const fuori = spesa.fuori.includes(slot);
+      apri(nomeSlot(slot, true), fuori ? 'Segnato come fuori casa' : 'Che cosa mangiate?', (chiudi) => {
+        const blocchi = [];
+        const voce = (testo, nota, azione) => h('li', null, h('button', { type: 'button', onclick: azione },
+          h('span', null, testo), nota ? h('span', { class: 'muted small' }, nota) : ''));
+
+        const daPiazzare = spesa.ricette.filter((e) => !e.pasti.length && ricettaDi(e.id));
+        if (daPiazzare.length) {
+          blocchi.push(h('h3', null, 'Dalla lista della spesa'), h('ul', { class: 'scelte-pasto' }, daPiazzare.map((e) =>
+            voce(ricettaDi(e.id).titolo, `${e.persone} porzioni`, () => { aggiungiPasto(e, slot, Math.min(e.persone, tavola), false); fatto(chiudi); }))));
+        }
+        const prima = spesa.ricette.filter((e) => e.pasti.length && ricettaDi(e.id) && ordineSlot(e.pasti[0].slot) < ordineSlot(slot));
+        if (prima.length) {
+          blocchi.push(h('h3', null, 'Avanzi'), h('ul', { class: 'scelte-pasto' }, prima.map((e) => {
+            const resto = avanzano(e);
+            return voce(ricettaDi(e.id).titolo, resto > 0 ? `ne avanzano ${resto}` : `cucini ${tavola} porzioni in più`, () => {
+              aggiungiPasto(e, slot, resto > 0 ? Math.min(resto, tavola) : tavola, resto <= 0);
+              fatto(chiudi);
+            });
+          })));
+        }
+
+        const cerca = h('input', { class: 'input', type: 'search', placeholder: 'Cerca nel ricettario', 'aria-label': 'Cerca una ricetta', autocomplete: 'off' });
+        const elenco = h('ul', { class: 'scelte-pasto' });
+        const mostraElenco = () => {
+          const q = cerca.value.trim().toLowerCase();
+          const l = ricette.filter((r) => r.titolo.toLowerCase().includes(q)).sort((x, y) => x.titolo.localeCompare(y.titolo, 'it'));
+          elenco.replaceChildren(...(l.length ? l.map((r) => voce(r.titolo, r.categoria, () => {
+            const e = { k: uid(), id: r.id, persone: tavola, pasti: [] };
+            spesa.ricette.push(e);
+            aggiungiPasto(e, slot, tavola, false);
+            fatto(chiudi, 'Aggiunta anche alla spesa');
+          })) : [h('li', { class: 'muted small' }, ricette.length ? 'Nessuna ricetta trovata.' : 'Il ricettario è vuoto.')]));
+        };
+        cerca.addEventListener('input', mostraElenco);
+        mostraElenco();
+        blocchi.push(h('h3', null, 'Dal ricettario'), cerca, elenco);
+
+        blocchi.push(h('div', { class: 'foglio-azioni' },
+          h('button', {
+            class: 'btn', type: 'button',
+            onclick: () => {
+              if (fuori) spesa.fuori = spesa.fuori.filter((x) => x !== slot);
+              else spesa.fuori.push(slot);
+              fatto(chiudi);
+            },
+          }, fuori ? 'Non è più fuori casa' : 'Fuori casa o pasto libero'),
+          h('button', { class: 'btn', type: 'button', onclick: chiudi }, 'Chiudi')));
+        return blocchi;
+      });
+    }
+
+    function foglioPieno(slot, a) {
+      const { e, q, r } = a;
+      const info = h('p', { class: 'small' });
+      const aggiornaInfo = () => {
+        const tot = sommaPasti(e);
+        info.textContent = `Cucini ${e.persone} porzioni` + (e.pasti.length > 1 ? ` per ${e.pasti.length} pasti (${e.pasti.map((x) => nomeSlot(x.slot)).join(', ')})` : '') + '.' +
+          (tot > e.persone ? ` Ne servono ${tot}: aumenta le porzioni.` : avanzano(e) > 0 ? ` Ne avanzano ${avanzano(e)}.` : '');
+      };
+      aggiornaInfo();
+      const primo = e.pasti[0].slot;
+      apri(r.titolo, nomeSlot(slot, true) + (primo !== slot ? ` · avanzi di ${nomeSlot(primo)}` : ''), (chiudi) => [
+        info,
+        h('div', { class: 'persone-tutte' },
+          h('span', null, 'Persone a questo pasto'),
+          contatore(q.persone, (n) => {
+            const delta = n - q.persone;
+            q.persone = n;
+            e.persone = limita(Math.max(sommaPasti(e), e.persone + delta));
+            salvaSpesa();
+            aggiornaInfo();
+            disegna();
+          }, 'Persone a questo pasto')),
+        sommaPasti(e) > e.persone ? h('button', { class: 'btn block', type: 'button', onclick: () => { e.persone = limita(sommaPasti(e)); fatto(chiudi); } }, `Cucina ${sommaPasti(e)} porzioni`) : '',
+        h('div', { class: 'foglio-azioni' },
+          h('a', { class: 'btn', href: '#/r/' + encodeURIComponent(r.id) }, 'Ricetta'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { spostando = slot; chiudi(); disegna(); window.scrollTo(0, 0); } }, 'Sposta'),
+          h('button', {
+            class: 'btn danger', type: 'button',
+            onclick: () => fatto(chiudi, togliPasto(e, slot) ? 'Tolta anche dalla lista della spesa' : 'Pasto tolto'),
+          }, 'Togli')),
+      ]);
+    }
+
+    function impostazioni() {
+      const st = pref.settimana;
+      const salva = () => { salvaPref(); disegna(); };
+      const pasto = (p) => h('button', {
+        type: 'button', class: 'chip' + (st[p] ? ' on' : ''), 'aria-pressed': String(st[p]),
+        onclick: () => {
+          const altro = p === 'pranzo' ? 'cena' : 'pranzo';
+          if (st[p] && !st[altro]) return toast('Serve almeno un pasto');
+          st[p] = !st[p];
+          salva();
+        },
+      }, NOME_PASTO[p]);
+      const data = h('input', { class: 'input', type: 'date', value: spesa.inizio, 'aria-label': 'Primo giorno della settimana' });
+      data.addEventListener('change', () => {
+        if (!/^\d{4}-\d\d-\d\d$/.test(data.value)) return;
+        const n = giorniTra(spesa.inizio, data.value);
+        const sposta = (x) => piuGiorni(x.split('|')[0], n) + '|' + x.split('|')[1];
+        for (const e of spesa.ricette) for (const q of e.pasti) q.slot = sposta(q.slot);
+        spesa.fuori = spesa.fuori.map(sposta);
+        spesa.inizio = data.value;
+        salvaSpesa();
+        disegna();
+      });
+      const auto = h('input', { type: 'checkbox', id: 'auto-settimana', checked: st.auto });
+      auto.addEventListener('change', () => { st.auto = auto.checked; salvaPref(); });
+      return [
+        h('h2', { class: 'sec' }, 'Impostazioni della settimana'),
+        h('div', { class: 'box impost-sett' },
+          h('div', { class: 'persone-tutte' }, h('span', null, 'Di solito a tavola'),
+            contatore(st.persone, (n) => { st.persone = n; salvaPref(); }, 'Persone a tavola di solito')),
+          h('div', { class: 'persone-tutte' }, h('span', null, 'Pasti da coprire'), h('div', { class: 'pasti-scelta' }, pasto('pranzo'), pasto('cena'))),
+          h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'La settimana parte da'), data),
+          h('label', { class: 'check', for: 'auto-settimana' }, auto, h('span', null, 'Metti da sola nel calendario le ricette scelte per la spesa')),
+          h('button', { class: 'btn danger block', type: 'button', onclick: () => { if (nuovaSettimana()) { disegna(); window.scrollTo(0, 0); } } }, 'Inizia una nuova settimana')),
+      ];
+    }
+
+    function disegna() {
+      const mappa = mappaPiano();
+      const tutti = slotSettimana();
+      const daCoprire = tutti.filter((x) => !spesa.fuori.includes(x));
+      const coperti = daCoprire.filter((x) => mappa.has(x)).length;
+      sotto.textContent = daCoprire.length ? `${coperti} di ${daCoprire.length} pasti coperti` : 'Tutti i pasti sono fuori casa.';
+      const parti = [h('div', {
+        class: 'copertura', role: 'progressbar', 'aria-label': 'Pasti coperti',
+        'aria-valuemin': '0', 'aria-valuemax': String(daCoprire.length), 'aria-valuenow': String(coperti),
+      }, h('span', { style: `width:${daCoprire.length ? Math.round((coperti / daCoprire.length) * 100) : 100}%` }))];
+
+      if (piuGiorni(spesa.inizio, 6) < oggi()) {
+        parti.push(h('div', { class: 'avviso' }, h('p', null, 'Questa settimana è finita.'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { if (nuovaSettimana()) disegna(); } }, 'Inizia una nuova settimana')));
+      }
+      const senza = spesa.ricette.filter((e) => !e.pasti.length && ricettaDi(e.id));
+      if (senza.length && !spostando) {
+        parti.push(h('div', { class: 'avviso' },
+          h('p', null, (senza.length === 1 ? 'Non è ancora nel calendario: ' : `${senza.length} ricette della spesa non sono nel calendario: `) + senza.map((e) => ricettaDi(e.id).titolo).join(', ') + '.'),
+          h('button', {
+            class: 'btn', type: 'button',
+            onclick: () => { const n = distribuisci(); salvaSpesa(); disegna(); toast(n ? 'Fatto: tocca un pasto per cambiarlo' : 'Non ci sono pasti liberi da oggi in poi'); },
+          }, 'Distribuisci nei pasti liberi')));
+      }
+      if (spostando) {
+        const a = mappa.get(spostando);
+        parti.push(h('div', { class: 'avviso sposta' },
+          h('p', null, `Tocca il pasto dove spostare «${a ? a.r.titolo : ''}». Se è occupato, i due si scambiano.`),
+          h('button', { class: 'btn', type: 'button', onclick: () => { spostando = null; disegna(); } }, 'Annulla')));
+      }
+      if (!ricette.length) {
+        parti.push(h('div', { class: 'vuoto' }, h('p', null, 'Prima aggiungi qualche ricetta al ricettario.'), h('a', { class: 'btn primary', href: '#/new' }, 'Aggiungi ricetta')));
+      }
+      for (let i = 0; i < 7; i++) {
+        const g = piuGiorni(spesa.inizio, i);
+        const d = daIso(g);
+        parti.push(h('section', { class: 'giorno' + (g === oggi() ? ' oggi' : '') + (g < oggi() ? ' passato' : '') },
+          h('h2', { class: 'giorno-t' }, `${GIORNI_LUNGHI[d.getDay()]} ${d.getDate()}`, g === oggi() ? h('span', { class: 'oggi-tag' }, 'oggi') : ''),
+          pastiAttivi().map((p) => casella(g + '|' + p, mappa))));
+      }
+      if (spesa.ricette.length) parti.push(h('a', { class: 'btn primary block', href: '#/spesa' }, 'Vai alla lista della spesa'));
+      if (!spostando) parti.push(...impostazioni());
       contenuto.replaceChildren(...parti);
     }
     disegna();
@@ -1635,7 +2014,7 @@
           },
         }, 'Elimina tutte le ricette')
       ),
-      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 4.1')
+      h('p', { class: 'muted small', style: 'margin-top:28px;text-align:center' }, 'Ricettario · versione 5')
     );
     return radice;
   }
@@ -1707,6 +2086,10 @@
       view.dataset.vista = 'modulo';
       document.title = 'Modifica ricetta';
       mostra(vistaModulo(id), 'nuova', true);
+      window.scrollTo(0, 0);
+    } else if (nome === 'settimana') {
+      view.dataset.vista = 'settimana';
+      mostra(vistaSettimana(), 'settimana');
       window.scrollTo(0, 0);
     } else if (nome === 'spesa') {
       view.dataset.vista = 'spesa';
